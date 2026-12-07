@@ -1,15 +1,23 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-FROM public.ecr.aws/nginx/nginx:alpine@sha256:e2b2ed196fe2e68c912e3977bf0049ae62f5055c67efe36149f1fc5ad00821b6
+FROM public.ecr.aws/nginx/nginx:alpine@sha256:195b362d559c7c636380009537deec6a7e8abaab08edc90ed22290791d32cf92
 
 # Upgrade every installed package to the latest Alpine release, because the base image
-# lags the repo (for example, openssl libssl3 and libcrypto3 >= 3.5.9-r1 for
-# CVE-2026-107496, CVE-2026-88823, CVE-2026-95692, CVE-2026-95691, CVE-2026-88822).
+# lags the repo (for example, the base ships openssl 3.5.9-r1).
 # This does not update nginx itself, which comes from nginx.org; bump the digest for that.
 # Then install AWS CLI for S3 operations (this pulls in python3).
+# The version floors stop the build if the repo does not have these fixes:
+# libxml2 >= 2.13.9-r5 for CVE-2026-11979, CVE-2026-1757, CVE-2026-0990, CVE-2026-86137,
+# CVE-2026-86138, CVE-2026-86139, CVE-2026-86140, CVE-2026-86142, and CVE-2026-86143;
+# libexpat >= 2.11.0-r0 for CVE-2026-124317 and CVE-2026-128241;
+# libssl3 and libcrypto3 >= 3.5.10-r0 for CVE-2026-107493, CVE-2026-124709,
+# CVE-2026-84785, CVE-2026-84786, CVE-2026-107494, CVE-2026-120666, and CVE-2026-121482;
+# busybox, busybox-binsh, and ssl_client >= 1.37.0-r32 for CVE-2026-140044.
 RUN apk upgrade --no-cache && \
-    apk add --no-cache aws-cli
+    apk add --no-cache aws-cli 'libxml2>=2.13.9-r5' 'libexpat>=2.11.0-r0' \
+        'libssl3>=3.5.10-r0' 'libcrypto3>=3.5.10-r0' \
+        'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32'
 
 # Copy nginx configuration and entrypoint script
 COPY nginx.conf /etc/nginx/nginx.conf

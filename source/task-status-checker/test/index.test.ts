@@ -55,10 +55,32 @@ vi.mock("@aws-sdk/lib-dynamodb", () => ({
 
 import { type CompletionMonitoringEvent, OperationalMetricEvent, sendOperationalMetric } from "@amzn/dlt-common";
 import { type CompletionMonitorResult, monitorCompletion } from "../src/completion.js";
-import { handler } from "../src/index.js";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { S3Client } from "@aws-sdk/client-s3";
+
+import { handler, REQUEST_HANDLER_CONFIG } from "../src/index.js";
 import { checkRunningStatus } from "../src/running-check.js";
 
 const mockSendOperationalMetric = vi.mocked(sendOperationalMetric);
+
+// Clients are built at import, before beforeEach clears the mocks.
+const ddbClientCalls = [...vi.mocked(DynamoDBClient).mock.calls];
+const s3ClientCalls = [...vi.mocked(S3Client).mock.calls];
+
+describe("SDK clients", () => {
+  it("builds the DynamoDB and S3 clients once, with bounded timeouts and retries", () => {
+    expect(ddbClientCalls).toHaveLength(1);
+    expect(s3ClientCalls).toHaveLength(1);
+    for (const [config] of [...ddbClientCalls, ...s3ClientCalls]) {
+      expect(config).toMatchObject({ maxAttempts: 3, requestHandler: REQUEST_HANDLER_CONFIG });
+    }
+    expect(REQUEST_HANDLER_CONFIG).toEqual({
+      connectionTimeout: 3_000,
+      requestTimeout: 5_000,
+      throwOnRequestTimeout: true,
+    });
+  });
+});
 
 const mockCheckRunning = vi.mocked(checkRunningStatus);
 const mockMonitorCompletion = vi.mocked(monitorCompletion);
@@ -125,7 +147,7 @@ describe("handler", () => {
 
   describe("running check mode", () => {
     it("should return isRunning true when test is running", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
 
       const event = makeRunningCheckEvent();
       const result = await handler(event);
@@ -136,7 +158,7 @@ describe("handler", () => {
     });
 
     it("should return isRunning false when test is not running", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: false });
+      mockCheckRunning.mockResolvedValue({ isRunning: false, status: "failed" });
 
       const event = makeRunningCheckEvent();
       const result = await handler(event);
@@ -147,7 +169,7 @@ describe("handler", () => {
 
   describe("completion monitoring mode", () => {
     it("should return updated completion state when tasks are still running", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 3,
         isComplete: false,
@@ -167,7 +189,7 @@ describe("handler", () => {
     });
 
     it("should return isComplete true when all markers found", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 5,
         isComplete: true,
@@ -195,7 +217,7 @@ describe("handler", () => {
     });
 
     it("should set pollStartTime on first invocation when not present", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 0,
         isComplete: false,
@@ -209,7 +231,7 @@ describe("handler", () => {
     });
 
     it("should preserve existing pollStartTime across iterations", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 1,
         isComplete: false,
@@ -223,7 +245,7 @@ describe("handler", () => {
     });
 
     it("should return pollIntervalSeconds on every completion path", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
 
       // The Wait state reads this via SecondsPath, so a missing value is a
       // runtime failure. Cover still-running, complete, and timed-out paths.
@@ -247,7 +269,7 @@ describe("handler", () => {
     });
 
     it("should scale pollIntervalSeconds up for a long test", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({ completedTaskCount: 0, isComplete: false });
 
       const event = makeCompletionEvent({ testDuration: 24 * 3600 });
@@ -257,7 +279,7 @@ describe("handler", () => {
     });
 
     it("should return pollIntervalSeconds when the test is no longer running", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: false });
+      mockCheckRunning.mockResolvedValue({ isRunning: false, status: "failed" });
 
       const result = await handler(makeCompletionEvent());
 
@@ -265,7 +287,7 @@ describe("handler", () => {
     });
 
     it("should set timedOut true when deadline exceeded", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 3,
         isComplete: false,
@@ -297,7 +319,7 @@ describe("handler", () => {
     });
 
     it("should not emit CompletionTimeout or set errorReason when complete but past deadline", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 5,
         isComplete: true,
@@ -328,7 +350,7 @@ describe("handler", () => {
     });
 
     it("should not time out when within deadline", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 0,
         isComplete: false,
@@ -347,7 +369,7 @@ describe("handler", () => {
     });
 
     it("should mark native max duration reached while allowing finalization grace", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 3,
         isComplete: false,
@@ -370,7 +392,7 @@ describe("handler", () => {
     });
 
     it("should keep native max duration reached when all tasks finalize during grace", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 5,
         isComplete: true,
@@ -392,7 +414,7 @@ describe("handler", () => {
     });
 
     it("should continue collecting native completion markers after max when the test is no longer running", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: false });
+      mockCheckRunning.mockResolvedValue({ isRunning: false, status: "failed" });
       mockCompletion({
         completedTaskCount: 3,
         isComplete: false,
@@ -420,7 +442,7 @@ describe("handler", () => {
     });
 
     it("should use native max duration plus grace for the deadline", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockCompletion({
         completedTaskCount: 0,
         isComplete: false,
@@ -449,7 +471,7 @@ describe("handler", () => {
     });
 
     it("does not start a warning deadline for one warning out of ten at 90%", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true, healthyThreshold: 90 });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running", healthyThreshold: 90 });
       mockCompletion({ completedTaskCount: 1, isComplete: false, warningTaskCount: 1 });
 
       const result = await handler(
@@ -464,7 +486,7 @@ describe("handler", () => {
     });
 
     it("starts one non-extendable regional deadline for two warnings out of ten at 90%", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true, healthyThreshold: 90 });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running", healthyThreshold: 90 });
       mockCompletion({ completedTaskCount: 2, isComplete: false, warningTaskCount: 2 });
       const before = Date.now();
 
@@ -483,7 +505,7 @@ describe("handler", () => {
     });
 
     it("keeps the normal poll interval while a warning deadline is active", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true, healthyThreshold: 90 });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running", healthyThreshold: 90 });
       mockCompletion({ completedTaskCount: 2, isComplete: false, warningTaskCount: 2 });
 
       const result = await handler(
@@ -499,7 +521,7 @@ describe("handler", () => {
     });
 
     it("uses the current marker listing as the final check when the warning deadline expires", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true, healthyThreshold: 90 });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running", healthyThreshold: 90 });
       mockCompletion({ completedTaskCount: 2, isComplete: false, warningTaskCount: 2 });
       const pollStartTime = Date.now() - 421_000;
       const warningDeadline = pollStartTime + 420_000;
@@ -533,7 +555,7 @@ describe("handler", () => {
     });
 
     it("defers timeout to the next poll when the warning deadline expires during marker listing", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true, healthyThreshold: 90 });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running", healthyThreshold: 90 });
       mockMonitorCompletion.mockImplementationOnce(() => {
         expect(Date.now()).toBe(1_001);
         return Promise.resolve({ completedTaskCount: 9, isComplete: false, warningTaskCount: 2 });
@@ -559,7 +581,7 @@ describe("handler", () => {
     });
 
     it("lets a complete regional snapshot win at the warning deadline", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true, healthyThreshold: 90 });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running", healthyThreshold: 90 });
       mockCompletion({ completedTaskCount: 10, isComplete: true, warningTaskCount: 10 });
 
       const result = await handler(
@@ -579,7 +601,7 @@ describe("handler", () => {
     });
 
     it("uses execution deadline precedence when both timeout conditions are true", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true, healthyThreshold: 90 });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running", healthyThreshold: 90 });
       mockCompletion({ completedTaskCount: 2, isComplete: false, warningTaskCount: 2 });
 
       const result = await handler(
@@ -610,7 +632,7 @@ describe("handler", () => {
     });
 
     it("ignores warning coordination for legacy tests", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true, healthyThreshold: 90 });
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running", healthyThreshold: 90 });
       mockCompletion({ completedTaskCount: 2, isComplete: false, warningTaskCount: 2 });
 
       const result = await handler(makeCompletionEvent({ desiredCount: 10, nativeRunMode: null }));
@@ -619,8 +641,19 @@ describe("handler", () => {
       expect(result).toMatchObject({ timedOut: false, pollIntervalSeconds: 10 });
     });
 
+    it("reports the status it read, so another Region's failure or a cancel is not counted as a breach", async () => {
+      mockCheckRunning.mockResolvedValue({ isRunning: false, status: "cancelling" });
+
+      await handler(makeCompletionEvent());
+
+      expect(mockSendOperationalMetric).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ Type: OperationalMetricEvent.CompletionThresholdBreached, Status: "cancelling" })
+      );
+    });
+
     it("should short-circuit with timedOut when test is no longer running", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: false });
+      mockCheckRunning.mockResolvedValue({ isRunning: false, status: "failed" });
 
       const event = makeCompletionEvent();
       const result = await handler(event);
@@ -640,6 +673,57 @@ describe("handler", () => {
     });
   });
 
+  describe("recovered checks", () => {
+    beforeEach(() => {
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
+      mockCompletion({ completedTaskCount: 0, isComplete: false });
+    });
+
+    it("reports a check that succeeded after retries", async () => {
+      await handler(makeCompletionEvent({ retryCount: 2 }));
+
+      expect(mockSendOperationalMetric).toHaveBeenCalledWith(expect.anything(), {
+        Type: OperationalMetricEvent.CompletionCheckRecovered,
+        TestId: "test-abc123",
+        TestRunId: "run-001",
+        Region: "us-east-1",
+        RetryCount: 2,
+      });
+    });
+
+    it("also reports a retried check that ends the Region early", async () => {
+      mockCheckRunning.mockResolvedValue({ isRunning: false, status: "failed" });
+
+      await handler(makeCompletionEvent({ retryCount: 1 }));
+
+      expect(mockSendOperationalMetric).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ Type: OperationalMetricEvent.CompletionCheckRecovered, RetryCount: 1 })
+      );
+    });
+
+    it.each([0, undefined])("does not report a first-try check (retryCount %s)", async (retryCount) => {
+      await handler(makeCompletionEvent(retryCount === undefined ? {} : { retryCount }));
+
+      expect(mockSendOperationalMetric).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ Type: OperationalMetricEvent.CompletionCheckRecovered })
+      );
+    });
+
+    it("does not carry the retry count into the next poll", async () => {
+      const result = await handler(makeCompletionEvent({ retryCount: 3 }));
+
+      expect(result).not.toHaveProperty("retryCount");
+    });
+
+    it("still returns the result when the metric cannot be sent", async () => {
+      mockSendOperationalMetric.mockRejectedValueOnce(new Error("metrics endpoint down"));
+
+      await expect(handler(makeCompletionEvent({ retryCount: 1 }))).resolves.toMatchObject({ timedOut: false });
+    });
+  });
+
   describe("error handling", () => {
     it("should throw and update DynamoDB when running check fails", async () => {
       mockCheckRunning.mockRejectedValueOnce(new Error("DynamoDB read failed"));
@@ -656,20 +740,24 @@ describe("handler", () => {
       );
     });
 
-    it("should throw and update DynamoDB when completion monitoring fails", async () => {
-      mockCheckRunning.mockResolvedValue({ isRunning: true });
+    it("should throw without marking the scenario failed when completion monitoring fails", async () => {
+      mockCheckRunning.mockResolvedValue({ isRunning: true, status: "running" });
       mockMonitorCompletion.mockRejectedValueOnce(new Error("S3 access denied"));
 
       const { UpdateCommand } = await import("@aws-sdk/lib-dynamodb");
 
+      // The scenario must stay "running" for the state machine's retry.
       await expect(handler(makeCompletionEvent())).rejects.toThrow("S3 access denied");
-      expect(mockDdbSend).toHaveBeenCalledOnce();
-      expect(UpdateCommand).toHaveBeenCalledWith(
-        expect.objectContaining({
-          TableName: "dlt-scenarios",
-          Key: { testId: "test-abc123" },
-        })
-      );
+      expect(mockDdbSend).not.toHaveBeenCalled();
+      expect(UpdateCommand).not.toHaveBeenCalled();
+    });
+
+    it("should throw without marking the scenario failed when the status read fails in completion monitoring", async () => {
+      mockCheckRunning.mockRejectedValueOnce(new Error("Socket timed out"));
+
+      await expect(handler(makeCompletionEvent())).rejects.toThrow("Socket timed out");
+      expect(mockDdbSend).not.toHaveBeenCalled();
+      expect(mockMonitorCompletion).not.toHaveBeenCalled();
     });
 
     it("should still throw original error when DDB status update also fails", async () => {

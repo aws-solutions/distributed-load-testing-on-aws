@@ -55,9 +55,24 @@ const SCENARIOS_BUCKET = getRequiredEnv("SCENARIOS_BUCKET");
 const MAIN_STACK_REGION = getRequiredEnv("MAIN_STACK_REGION");
 const AWS_ACCOUNT_ID = getRequiredEnv("AWS_ACCOUNT_ID");
 
-const ddb = DynamoDBDocumentClient.from(
-  new DynamoDBClient(getAwsClientConfig({ solutionId: SOLUTION_ID, version: VERSION }))
-);
+// Fail a stalled call fast so the SDK retries it. throwOnRequestTimeout makes it an error.
+const SDK_MAX_ATTEMPTS = 3;
+export const REQUEST_HANDLER_CONFIG = {
+  connectionTimeout: 3_000,
+  requestTimeout: 5_000,
+  throwOnRequestTimeout: true,
+};
+
+function clientConfig(region?: string) {
+  return {
+    ...getAwsClientConfig({ solutionId: SOLUTION_ID, version: VERSION, ...(region && { region }) }),
+    maxAttempts: SDK_MAX_ATTEMPTS,
+    requestHandler: REQUEST_HANDLER_CONFIG,
+  };
+}
+
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient(clientConfig()));
+const s3 = new S3Client(clientConfig(MAIN_STACK_REGION));
 
 const metricEnvelope: OperationalMetricEnvelope = {
   solutionId: SOLUTION_ID,
@@ -97,6 +112,8 @@ function withCompletionState(event: CompletionMonitoringEvent, state: Completion
   if (state.errorReason === undefined) {
     delete result.errorReason;
   }
+  // Set per call by the state machine; don't carry it forward.
+  delete result.retryCount;
   return result;
 }
 
@@ -177,6 +194,25 @@ async function updateFailureStatus(
   }
 }
 
+// Counts the runs the Check Completion retry saved.
+async function reportRecoveredCheck(
+  event: CompletionMonitoringEvent,
+  logger: ReturnType<typeof createLogger>
+): Promise<void> {
+  const retryCount = event.retryCount ?? 0;
+  if (retryCount <= 0) return;
+  logger.info("Completion check succeeded after retries", { retryCount });
+  await sendOperationalMetric(metricEnvelope, {
+    Type: OperationalMetricEvent.CompletionCheckRecovered,
+    TestId: event.testId,
+    TestRunId: event.testRunId,
+    Region: event.testTaskConfig.region,
+    RetryCount: retryCount,
+  }).catch((err: unknown) => {
+    logger.warn("Failed to send CompletionCheckRecovered metric", { error: err });
+  });
+}
+
 /**
  * Task Status Checker Lambda handler.
  *
@@ -235,7 +271,11 @@ export async function handler( // NOSONAR - S3776: keep orchestration linear unt
     });
 
     // Check if the test has been marked as failed (e.g., task failure threshold breached)
-    const { isRunning, healthyThreshold = 90 } = await checkRunningStatus({
+    const {
+      isRunning,
+      status,
+      healthyThreshold = 90,
+    } = await checkRunningStatus({
       ddb,
       scenariosTable: SCENARIOS_TABLE,
       testId,
@@ -245,6 +285,7 @@ export async function handler( // NOSONAR - S3776: keep orchestration linear unt
     if (!isRunning && !maxDurationReached) {
       logger.error("Test is no longer running — short-circuiting completion monitor", {
         logEvent: LogEvent.COMPLETION_TIMEOUT,
+        status,
       });
 
       await sendOperationalMetric(metricEnvelope, {
@@ -254,8 +295,10 @@ export async function handler( // NOSONAR - S3776: keep orchestration linear unt
         Region: region,
         CompletedTaskCount: event.completedTaskCount ?? 0,
         DesiredCount: event.desiredCount,
+        Status: status,
       }).catch((err) => logger.warn("Failed to send CompletionThresholdBreached metric", { error: err }));
 
+      await reportRecoveredCheck(event, logger);
       return withCompletionState(event, {
         completedTaskCount: event.completedTaskCount ?? 0,
         isComplete: false,
@@ -267,9 +310,6 @@ export async function handler( // NOSONAR - S3776: keep orchestration linear unt
       });
     }
 
-    const s3 = new S3Client(
-      getAwsClientConfig({ solutionId: SOLUTION_ID, version: VERSION, region: MAIN_STACK_REGION })
-    );
     const warningDeadlineReached = event.warningDeadline !== undefined && Date.now() >= event.warningDeadline;
     const completion = await monitorCompletion({
       s3,
@@ -367,12 +407,16 @@ export async function handler( // NOSONAR - S3776: keep orchestration linear unt
       warningDeadline,
     });
 
+    await reportRecoveredCheck(event, logger);
     return result;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     logger.error("Task status checker failed", { error: message });
 
-    await updateFailureStatus(ddb, testId, logger);
+    // Completion checks are retried by the state machine, so only the running check marks the run failed.
+    if (!isCompletionEvent(event)) {
+      await updateFailureStatus(ddb, testId, logger);
+    }
     throw new Error(message);
   }
 }

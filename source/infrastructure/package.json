@@ -1,6 +1,6 @@
 {
   "name": "distributed-load-testing-on-aws-infrastructure",
-  "version": "4.3.7",
+  "version": "4.3.8",
   "author": {
     "name": "Amazon Web Services",
     "url": "https://aws.amazon.com/solutions"
@@ -40,6 +40,9 @@
   },
   "overrides": {
     "fast-xml-parser": ">=5.5.6",
+    "archiver-utils": {
+      "glob": "^14.0.2"
+    },
     "@jest/reporters": {
       "glob": "^14.0.2"
     },

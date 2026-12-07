@@ -966,6 +966,10 @@ exports[`DLT Task Lambda Test 1`] = `
         "Description": "Layer 2 safety: invokes test-cleanup when step function fails",
         "Environment": {
           "Variables": {
+            "AWS_ACCOUNT_ID": {
+              "Ref": "AWS::AccountId",
+            },
+            "METRIC_URL": "https://metrics.awssolutionsbuilder.com/generic",
             "SOLUTION_ID": "testId",
             "TEST_CLEANUP_ARN": {
               "Fn::GetAtt": [
@@ -973,6 +977,7 @@ exports[`DLT Task Lambda Test 1`] = `
                 "Arn",
               ],
             },
+            "UUID": "testId",
             "VERSION": "testVersion",
           },
         },
@@ -1685,6 +1690,7 @@ exports[`DLT Task Lambda Test 1`] = `
           },
         },
         "Handler": "index.handler",
+        "MemorySize": 256,
         "Role": {
           "Fn::GetAtt": [
             "TaskRunnerLambdaFunctionsTaskStatusRole4B498DE5",
@@ -1692,7 +1698,7 @@ exports[`DLT Task Lambda Test 1`] = `
           ],
         },
         "Runtime": "nodejs24.x",
-        "Timeout": 300,
+        "Timeout": 60,
       },
       "Type": "AWS::Lambda::Function",
     },

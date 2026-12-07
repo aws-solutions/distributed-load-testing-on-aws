@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.8] - 2026-12-08
+
+### Changed
+
+- Updated the web console base image to a newer NGINX Alpine release.
+
+### Fixed
+
+- **Completion checks**: Retried a failed or timed-out completion check instead of failing the test run.
+
+### Security
+
+- Updated npm dependencies to address known vulnerabilities in `cross-spawn`, `fast-xml-parser`, `glob`, `minimatch`, `react-router`, and `ws`.
+- Updated the load-tester base images to a newer Amazon Linux 2023 release.
+- Patched `libxml2`, `expat`, `openssl`, and `busybox` in the web console image.
+
 ## [4.3.7] - 2026-11-23
 
 ### Security

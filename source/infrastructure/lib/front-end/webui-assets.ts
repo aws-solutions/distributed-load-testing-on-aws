@@ -127,7 +127,6 @@ export class WebUIZipConstruct extends Construct {
       entry: "lambda/webui-zip-handler/index.ts",
       bundling: {
         externalModules: [],
-        nodeModules: ["archiver"],
         commandHooks: {
           beforeBundling: () => [],
           afterBundling: (inputDir: string, outputDir: string) => [

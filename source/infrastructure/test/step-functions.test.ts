@@ -10,7 +10,7 @@ import { Solution } from "../bin/solution";
 import { TaskRunnerStepFunctionConstruct } from "../lib/back-end/step-functions";
 import { createTemplateWithoutS3Key } from "./snapshot_helpers";
 
-test("DLT API Test", () => {
+function synthStateMachine() {
   const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
   const stack = new Stack(app, "DLTStack", {
     synthesizer: new DefaultStackSynthesizer({
@@ -63,7 +63,6 @@ test("DLT API Test", () => {
   });
 
   const template = createTemplateWithoutS3Key(stack);
-  expect(template).toMatchSnapshot();
 
   const resources = template.toJSON().Resources as Record<
     string,
@@ -82,6 +81,35 @@ test("DLT API Test", () => {
       .map((part) => (typeof part === "string" ? part : "CLOUDFORMATION_TOKEN"))
       .join(definitionString["Fn::Join"][0])
   );
+  return { template, definition, testStateMachine };
+}
+
+type Json = Record<string, unknown>;
+
+// Resolves a JsonPath like "$.a.b" or "$$.Map.Item.Value.a" and throws on a
+// missing field, the way Step Functions raises States.Runtime.
+function resolvePath(path: string, input: Json, context: Json): unknown {
+  const [root, segments] = path.startsWith("$$.") ? [context, path.slice(3)] : [input, path.slice(2)];
+  return segments.split(".").reduce<unknown>((value, key) => {
+    if (value === null || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, key)) {
+      throw new Error(`States.Runtime: JsonPath '${path}' could not be found in the input`);
+    }
+    return (value as Json)[key];
+  }, root);
+}
+
+// Applies a Parameters/ItemSelector template ("key.$" entries are paths).
+function applyTemplate(template: Json, input: Json, context: Json = {}): Json {
+  return Object.fromEntries(
+    Object.entries(template).map(([key, value]) =>
+      key.endsWith(".$") ? [key.slice(0, -2), resolvePath(value as string, input, context)] : [key, value]
+    )
+  );
+}
+
+test("DLT API Test", () => {
+  const { template, definition, testStateMachine } = synthStateMachine();
+  expect(template).toMatchSnapshot();
   const states = definition.States;
   const regionalExecutionStates = states["Execution Map"].ItemProcessor.States;
 
@@ -140,7 +168,7 @@ test("DLT API Test", () => {
       {
         ErrorEquals: ["States.ALL"],
         ResultPath: "$.error",
-        Next: "Set Error Reason: results parsing failed",
+        Next: "Step Failed: Parse Results",
       },
     ],
     Parameters: {
@@ -150,6 +178,7 @@ test("DLT API Test", () => {
       },
     },
   });
+  expect(states["Step Failed: Parse Results"].Next).toBe("Set Error Reason: results parsing failed");
   expect(states["Set Error Reason: results parsing failed"].Next).toBe("Set Status: cleaning up");
   expect(states["Set Status: cleaning up"].Next).toBe("Test results succeeded?");
   expect(states["Test results succeeded?"].Choices).toContainEqual({
@@ -233,8 +262,9 @@ test("DLT API Test", () => {
   expect(states["Regional Sync"].Catch).toContainEqual({
     ErrorEquals: ["States.ALL"],
     ResultPath: "$.error",
-    Next: "Set Error Reason: regional sync error",
+    Next: "Step Failed: Regional Sync",
   });
+  expect(states["Step Failed: Regional Sync"].Next).toBe("Set Error Reason: regional sync error");
   expect(states["Set Error Reason: regional sync error"]).toMatchObject({
     Type: "Pass",
     Result: "Regional sync failed — at least one region did not stabilize",
@@ -243,4 +273,142 @@ test("DLT API Test", () => {
   });
 
   expect(testStateMachine.taskRunnerStepFunctions).toBeDefined();
+});
+
+test("Check Completion retries a failed or hung check before marking the run failed", () => {
+  const { template, definition } = synthStateMachine();
+  const states = definition.States["Execution Map"].ItemProcessor.States;
+
+  expect(states["Check Completion"].Retry).toContainEqual({
+    ErrorEquals: ["Sandbox.Timedout", "Lambda.Unknown", "States.TaskFailed"],
+    IntervalSeconds: 5,
+    MaxAttempts: 5,
+    BackoffRate: 2,
+    JitterStrategy: "FULL",
+  });
+  // State input plus the retry count.
+  expect(states["Check Completion"]).toMatchObject({
+    InputPath: "$",
+    OutputPath: "$.Payload",
+    Parameters: {
+      "Payload.$":
+        "States.JsonMerge($, States.StringToJson(States.Format('\\{\"retryCount\":{}\\}', $$.State.RetryCount)), false)",
+    },
+  });
+  expect(states["Check Completion"].Catch).toEqual([
+    { ErrorEquals: ["States.ALL"], ResultPath: "$.error", Next: "Mark Test Failed: completion monitoring" },
+  ]);
+
+  // Writes "failed" only while running, and continues if the write fails.
+  const markFailed = states["Mark Test Failed: completion monitoring"];
+  expect(markFailed).toMatchObject({
+    Type: "Task",
+    Resource: expect.stringContaining(":states:::dynamodb:updateItem"),
+    ResultPath: null,
+    Next: "CompletionCheckFailed",
+    Parameters: {
+      Key: { testId: { "S.$": "$.testId" } },
+      UpdateExpression: "SET #s = :failed, #e = :e",
+      ConditionExpression: "attribute_exists(testId) AND #s = :running",
+      ExpressionAttributeNames: { "#s": "status", "#e": "errorReason" },
+      ExpressionAttributeValues: {
+        ":failed": { S: "failed" },
+        ":running": { S: "running" },
+        ":e": { S: "Failed to check task status." },
+      },
+    },
+    Catch: [{ ErrorEquals: ["States.ALL"], ResultPath: null, Next: "CompletionCheckFailed" }],
+  });
+  // A failed condition is never retried; other write errors are, and States.ALL comes last.
+  expect(markFailed.Retry).toEqual([
+    { ErrorEquals: ["DynamoDB.ConditionalCheckFailedException"], MaxAttempts: 0 },
+    { ErrorEquals: ["States.ALL"], IntervalSeconds: 1, MaxAttempts: 3, BackoffRate: 2, JitterStrategy: "FULL" },
+  ]);
+  // Sends the metric, then cleans up even if sending fails.
+  const metric = states["CompletionCheckFailed"];
+  expect(metric).toMatchObject({
+    Type: "Task",
+    ResultPath: null,
+    Next: "Prepare Completion Monitor Failure",
+    Parameters: {
+      Payload: {
+        metricSchemaVersion: 1,
+        data: {
+          Type: "CompletionCheckFailed",
+          "TestId.$": "$.testId",
+          "TestRunId.$": "$.testRunId",
+          "Region.$": "$.testTaskConfig.region",
+          "Error.$": "$.error.Error",
+        },
+      },
+    },
+    Catch: [{ ErrorEquals: ["States.ALL"], ResultPath: null, Next: "Prepare Completion Monitor Failure" }],
+  });
+  // The catch input has every path the metric reads.
+  const catchInput: Json = {
+    testId: "t-1",
+    testRunId: "r-1",
+    testTaskConfig: { region: "us-east-1" },
+    error: { Error: "Sandbox.Timedout", Cause: "timed out" },
+  };
+  expect(applyTemplate(metric.Parameters.Payload.data, catchInput)).toEqual({
+    Type: "CompletionCheckFailed",
+    TestId: "t-1",
+    TestRunId: "r-1",
+    Region: "us-east-1",
+    Error: "Sandbox.Timedout",
+  });
+  expect(states["Prepare Completion Monitor Failure"].Next).toBe("Phase 2 Error Cleanup");
+
+  const statements = Object.values(template.toJSON().Resources as Record<string, { Type: string; Properties: Json }>)
+    .filter((resource) => resource.Type === "AWS::IAM::Policy")
+    .flatMap((policy) => (policy.Properties.PolicyDocument as { Statement: Json[] }).Statement);
+  expect(statements).toContainEqual(
+    expect.objectContaining({ Action: "dynamodb:UpdateItem", Effect: "Allow", Resource: expect.anything() })
+  );
+});
+
+test("each orchestration step's catch reports OrchestrationStepFailed before its failure path", () => {
+  const { definition } = synthStateMachine();
+  const states = definition.States;
+  const phase1 = states["Stabilization Map"].ItemProcessor.States;
+  const phase2 = states["Execution Map"].ItemProcessor.States;
+
+  const cases = [
+    { states: phase1, state: "Check Running Tests", next: "Prepare Phase 1 Failure Cleanup", regional: true },
+    { states: phase1, state: "Task Runner", next: "Prepare Phase 1 Failure Cleanup", regional: true },
+    { states: phase1, state: "Check Stabilization", next: "Prepare Phase 1 Failure Cleanup", regional: true },
+    { states, state: "Regional Sync", next: "Set Error Reason: regional sync error", regional: false },
+    { states: phase2, state: "Send START Command", next: "Prepare Start Command Failure", regional: true },
+    { states, state: "Parse Results", next: "Set Error Reason: results parsing failed", regional: false },
+  ];
+
+  for (const { states: scope, state, next, regional } of cases) {
+    const metricName = `Step Failed: ${state}`;
+    expect(scope[state].Catch).toEqual([{ ErrorEquals: ["States.ALL"], ResultPath: "$.error", Next: metricName }]);
+
+    const metric = scope[metricName];
+    expect(metric).toMatchObject({
+      Type: "Task",
+      ResultPath: null,
+      Next: next,
+      Catch: [{ ErrorEquals: ["States.ALL"], ResultPath: null, Next: next }],
+    });
+
+    // A missing path raises States.Runtime, which no catch handles.
+    const catchInput: Json = {
+      testId: "t-1",
+      testRunId: "r-1",
+      testTaskConfig: { region: "eu-west-1" },
+      error: { Error: "Sandbox.Timedout", Cause: "timed out" },
+    };
+    expect(applyTemplate(metric.Parameters.Payload.data, catchInput)).toEqual({
+      Type: "OrchestrationStepFailed",
+      TestId: "t-1",
+      TestRunId: "r-1",
+      ...(regional && { Region: "eu-west-1" }),
+      State: state,
+      Error: "Sandbox.Timedout",
+    });
+  }
 });
