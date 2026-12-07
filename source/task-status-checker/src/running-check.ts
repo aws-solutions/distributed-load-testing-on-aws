@@ -22,6 +22,8 @@ export interface RunningCheckInput {
 
 export interface RunningCheckResult {
   readonly isRunning: boolean;
+  /** The stored status, or "" when the item or its status is missing. */
+  readonly status: string;
   readonly healthyThreshold?: number;
 }
 
@@ -46,17 +48,18 @@ export async function checkRunningStatus(input: RunningCheckInput): Promise<Runn
     })
   );
 
-  const status: unknown = response.Item?.["status"];
+  const storedStatus: unknown = response.Item?.["status"];
+  const status = typeof storedStatus === "string" ? storedStatus : "";
   const storedThreshold: unknown = response.Item?.["healthyThreshold"];
   const healthyThreshold = typeof storedThreshold === "number" ? storedThreshold : 90;
   const isRunning = status === "running";
 
   logger.info("Running check result", {
     testId,
-    status: typeof status === "string" ? status : "undefined",
+    status: status || "undefined",
     isRunning,
     healthyThreshold,
   });
 
-  return { isRunning, healthyThreshold };
+  return { isRunning, status, healthyThreshold };
 }

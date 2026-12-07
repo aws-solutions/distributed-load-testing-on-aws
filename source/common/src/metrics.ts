@@ -43,6 +43,14 @@ export enum OperationalMetricEvent {
   CompletionTimeout = "CompletionTimeout",
   /** Task Status Checker: test no longer running (threshold breached) */
   CompletionThresholdBreached = "CompletionThresholdBreached",
+  /** Step Function: the completion check still failed after all of its retries */
+  CompletionCheckFailed = "CompletionCheckFailed",
+  /** Task Status Checker: a completion check succeeded after one or more retries */
+  CompletionCheckRecovered = "CompletionCheckRecovered",
+  /** Step Function: a state's Lambda failed or timed out, and its catch ended the Region or the run */
+  OrchestrationStepFailed = "OrchestrationStepFailed",
+  /** SFN Failure Handler: the whole execution failed or timed out */
+  ExecutionFailed = "ExecutionFailed",
   /** Task Failure Handler: individual ECS task died (per-task event) */
   TaskFailure = "TaskFailure",
   /** Task Failure Handler: too many tasks died, threshold breached */
@@ -152,6 +160,43 @@ export interface CompletionThresholdBreachedMetric extends RegionalMetricData {
   readonly Type: OperationalMetricEvent.CompletionThresholdBreached;
   readonly CompletedTaskCount: number;
   readonly DesiredCount: number;
+  /** The status read, such as `failed` or `cancelling`. */
+  readonly Status: string;
+}
+
+/** Step Function: the completion check still failed after all of its retries. */
+export interface CompletionCheckFailedMetric extends RegionalMetricData {
+  readonly Type: OperationalMetricEvent.CompletionCheckFailed;
+  /** Error name of the last attempt, such as `Sandbox.Timedout`. */
+  readonly Error: string;
+}
+
+/** Task Status Checker: a completion check succeeded after one or more retries. */
+export interface CompletionCheckRecoveredMetric extends RegionalMetricData {
+  readonly Type: OperationalMetricEvent.CompletionCheckRecovered;
+  /** Retries before this attempt succeeded. */
+  readonly RetryCount: number;
+}
+
+/** Step Function: a state's Lambda failed or timed out. `Region` is left out for whole-run states. */
+export interface OrchestrationStepFailedMetric extends BaseMetricData {
+  readonly Type: OperationalMetricEvent.OrchestrationStepFailed;
+  readonly TestRunId: string;
+  readonly Region?: string;
+  /** The state that failed, such as `Send START Command`. */
+  readonly State: string;
+  /** Error name, such as `Sandbox.Timedout`. */
+  readonly Error: string;
+}
+
+/** SFN Failure Handler: the whole execution failed or timed out. */
+export interface ExecutionFailedMetric extends BaseMetricData {
+  readonly Type: OperationalMetricEvent.ExecutionFailed;
+  readonly TestRunId: string;
+  readonly Status: "FAILED" | "TIMED_OUT";
+  /** Error name, such as `States.Runtime`, or "" when there is none. */
+  readonly Error: string;
+  readonly RegionCount: number;
 }
 
 /** Task Failure Handler: individual ECS task died. */
@@ -207,6 +252,10 @@ export type OperationalMetricData =
   | RegionCompleteMetric
   | CompletionTimeoutMetric
   | CompletionThresholdBreachedMetric
+  | CompletionCheckFailedMetric
+  | CompletionCheckRecoveredMetric
+  | OrchestrationStepFailedMetric
+  | ExecutionFailedMetric
   | TaskFailureMetric
   | TaskThresholdBreachedMetric
   | TestCancelMetric

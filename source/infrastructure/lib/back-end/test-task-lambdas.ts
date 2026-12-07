@@ -520,7 +520,10 @@ export class TestRunnerLambdasConstruct extends Construct {
       projectRoot: path.join(__dirname, "../../../.."),
       runtime: Runtime.NODEJS_24_X,
       architecture: Architecture.ARM_64,
-      timeout: Duration.seconds(300),
+      // Checks take under a second; the step function retries one that times out.
+      timeout: Duration.seconds(60),
+      // 128 MB ran at 99–114 MB used.
+      memorySize: 256,
       environment: {
         SCENARIOS_BUCKET: props.scenariosBucket,
         SCENARIOS_TABLE: props.scenariosTable.tableName,
@@ -1142,6 +1145,9 @@ export class TestRunnerLambdasConstruct extends Construct {
         SOLUTION_ID: props.solution.id,
         VERSION: props.solution.version,
         TEST_CLEANUP_ARN: this.testCleanup.functionArn,
+        UUID: props.uuid,
+        METRIC_URL: SOLUTIONS_METRICS_ENDPOINT,
+        AWS_ACCOUNT_ID: Aws.ACCOUNT_ID,
       },
     });
 

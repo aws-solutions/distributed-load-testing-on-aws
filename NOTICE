@@ -229,9 +229,7 @@ argparse@1.0.10 under the MIT license
 argparse@2.0.1 under the Python-2.0 license
 minimatch@3.1.5 under the ISC license
 minimatch@5.1.9 under the ISC license
-minimatch@9.0.9 under the ISC license
-minimatch@10.2.5 under the BlueOak-1.0.0 license
-minimatch@10.2.6 under the BlueOak-1.0.0 license
+minimatch@11.0.9 under the BlueOak-1.0.0 license
 fastq under the ISC license
 @ungap/structured-clone under the ISC license
 which under the ISC license
@@ -284,7 +282,6 @@ isexe under the ISC license
 @floating-ui/dom under the MIT license
 @floating-ui/react-dom under the MIT license
 @fontsource/inter under the OFL-1.1 license
-@isaacs/cliui under the ISC license
 @isaacs/nonrecursive-glob-match under the BlueOak-1.0.0 license
 @istanbuljs/load-nyc-config under the ISC license
 @istanbuljs/schema under the MIT license
@@ -307,7 +304,6 @@ isexe under the ISC license
 @jridgewell/sourcemap-codec under the MIT license
 @jridgewell/trace-mapping under the MIT license
 @kurkle/color under the MIT license
-@pkgjs/parseargs under the MIT license
 @radix-ui/number under the MIT license
 @radix-ui/primitive under the MIT license
 @radix-ui/react-arrow under the MIT license
@@ -468,8 +464,7 @@ keyv under the MIT license
 json-buffer under the MIT license
 rimraf under the ISC license
 glob@7.2.3 under the ISC license
-glob@10.5.0 under the ISC license
-glob@13.0.6 under the BlueOak-1.0.0 license
+glob@14.0.6 under the BlueOak-1.0.0 license
 fs.realpath under the ISC license
 inflight under the ISC license
 once under the ISC license
@@ -645,7 +640,8 @@ sax under the ISC license
 url under the MIT license
 solution-utils under the Apache-2.0 license
 picocolors under the ISC license
-graceful-fs under the ISC license
+graceful-fs@4.2.11 under the ISC license
+graceful-fs@4.2.12 under the BlueOak-1.0.0 license
 pretty-format under the MIT license
 stack-utils under the MIT license
 ci-info under the MIT license
@@ -863,11 +859,7 @@ immer under the MIT license
 ulid under the MIT license
 xstate under the MIT license
 csstype under the MIT license
-foreground-child under the ISC license
-jackspeak under the BlueOak-1.0.0 license
-eastasianwidth under the MIT license
 minipass@7.1.3 under the BlueOak-1.0.0 license
-package-json-from-dist under the BlueOak-1.0.0 license
 path-scurry under the BlueOak-1.0.0 license
 use-isomorphic-layout-effect under the MIT license
 use-sync-external-store under the MIT license
@@ -982,6 +974,7 @@ unicode-match-property-value-ecmascript under the MIT license
 @babel/preset-typescript under the MIT license
 @babel/plugin-transform-typescript under the MIT license
 jsonschema under the MIT license.
+json-source-map under the MIT license
 jsdom under the MIT license.
 ws under the MIT license.
 cssstyle under the MIT license.

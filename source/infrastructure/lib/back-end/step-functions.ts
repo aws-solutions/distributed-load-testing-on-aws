@@ -12,8 +12,10 @@ import {
   Condition,
   DefinitionBody,
   DistributedMap,
+  Errors,
   IChainable,
   INextable,
+  JitterType,
   JsonPath,
   LogLevel,
   Pass,
@@ -24,7 +26,7 @@ import {
   Wait,
   WaitTime,
 } from "aws-cdk-lib/aws-stepfunctions";
-import { LambdaInvoke } from "aws-cdk-lib/aws-stepfunctions-tasks";
+import { DynamoAttributeValue, DynamoUpdateItem, LambdaInvoke } from "aws-cdk-lib/aws-stepfunctions-tasks";
 import { Construct } from "constructs";
 import { Solution, SOLUTIONS_METRICS_ENDPOINT } from "../../bin/solution";
 
@@ -164,7 +166,10 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
 
     waitStabilization.next(checkStabilization);
     checkStabilization.next(stabilizationChoice);
-    checkStabilization.addCatch(preparePhase1FailureCleanup, { resultPath: "$.error" });
+    checkStabilization.addCatch(
+      this.buildStepFailedMetric(props, "Check Stabilization", true, preparePhase1FailureCleanup),
+      { resultPath: "$.error" }
+    );
 
     // Task Runner — creates ECS service + task definition + dashboard
     const runTaskRunner = new LambdaInvoke(this, "Task Runner", {
@@ -190,7 +195,9 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
     taskRunnerFailedChoice.otherwise(checkStabilization);
 
     runTaskRunner.next(taskRunnerFailedChoice);
-    runTaskRunner.addCatch(preparePhase1FailureCleanup, { resultPath: "$.error" });
+    runTaskRunner.addCatch(this.buildStepFailedMetric(props, "Task Runner", true, preparePhase1FailureCleanup), {
+      resultPath: "$.error",
+    });
 
     // Pre-test validation: is the test already running?
     const checkRunningTests = new LambdaInvoke(this, "Check Running Tests", {
@@ -207,7 +214,10 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
     runningTestsChoice.otherwise(runTaskRunner);
 
     checkRunningTests.next(runningTestsChoice);
-    checkRunningTests.addCatch(preparePhase1FailureCleanup, { resultPath: "$.error" });
+    checkRunningTests.addCatch(
+      this.buildStepFailedMetric(props, "Check Running Tests", true, preparePhase1FailureCleanup),
+      { resultPath: "$.error" }
+    );
 
     // Phase 1 Map — fans out per region from testTaskConfig[]
     const stabilizationMap = new SFMap(this, "Stabilization Map", {
@@ -297,7 +307,9 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
     syncChoice.otherwise(setErrorReasonSyncFailed);
 
     regionalSync.next(syncChoice);
-    regionalSync.addCatch(setErrorReasonSyncError, { resultPath: "$.error" });
+    regionalSync.addCatch(this.buildStepFailedMetric(props, "Regional Sync", false, setErrorReasonSyncError), {
+      resultPath: "$.error",
+    });
 
     return { regionalSync };
   }
@@ -372,9 +384,18 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
     phase2ErrorCleanup.next(phase2MapEnd);
 
     // Completion monitoring loop: Check → Choice → Wait → Check ...
+    // Adds the retry count so the checker can report a recovered check.
     const checkCompletion = new LambdaInvoke(this, "Check Completion", {
       lambdaFunction: props.taskStatusChecker,
       inputPath: "$",
+      payload: TaskInput.fromJsonPathAt(
+        JsonPath.jsonMerge(
+          JsonPath.entirePayload,
+          JsonPath.stringToJson(
+            JsonPath.format(String.raw`\{"retryCount":{}\}`, JsonPath.stringAt("$$.State.RetryCount"))
+          )
+        )
+      ),
       outputPath: "$.Payload",
     });
 
@@ -426,7 +447,58 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
       },
     });
     prepareCompletionMonitorFailure.next(phase2ErrorCleanup);
-    checkCompletion.addCatch(prepareCompletionMonitorFailure, { resultPath: "$.error" });
+
+    // Safe to retry: the check only writes while the run is "running".
+    checkCompletion.addRetry({
+      errors: ["Sandbox.Timedout", "Lambda.Unknown", Errors.TASKS_FAILED],
+      interval: Duration.seconds(5),
+      maxAttempts: 5,
+      backoffRate: 2,
+      // Spreads out retries from runs that fail at the same moment.
+      jitterStrategy: JitterType.FULL,
+    });
+
+    // After the retries, mark the run failed so the other Regions stop too.
+    const markCompletionMonitorFailed = new DynamoUpdateItem(this, "Mark Test Failed: completion monitoring", {
+      table: props.scenariosTable,
+      key: { testId: DynamoAttributeValue.fromString(JsonPath.stringAt("$.testId")) },
+      updateExpression: "SET #s = :failed, #e = :e",
+      conditionExpression: "attribute_exists(testId) AND #s = :running",
+      expressionAttributeNames: { "#s": "status", "#e": "errorReason" },
+      expressionAttributeValues: {
+        ":failed": DynamoAttributeValue.fromString("failed"),
+        ":running": DynamoAttributeValue.fromString("running"),
+        ":e": DynamoAttributeValue.fromString("Failed to check task status."),
+      },
+      resultPath: JsonPath.DISCARD,
+    });
+    // A failed condition means the run already left "running"; don't retry it.
+    markCompletionMonitorFailed.addRetry({
+      errors: ["DynamoDB.ConditionalCheckFailedException"],
+      maxAttempts: 0,
+    });
+    markCompletionMonitorFailed.addRetry({
+      errors: [Errors.ALL],
+      interval: Duration.seconds(1),
+      maxAttempts: 3,
+      backoffRate: 2,
+      jitterStrategy: JitterType.FULL,
+    });
+    const sendCompletionCheckFailedMetric = this.buildFailureMetric(props, {
+      id: "CompletionCheckFailed",
+      data: {
+        Type: "CompletionCheckFailed",
+        "TestId.$": "$.testId",
+        "TestRunId.$": "$.testRunId",
+        "Region.$": "$.testTaskConfig.region",
+        "Error.$": "$.error.Error",
+      },
+      next: prepareCompletionMonitorFailure,
+    });
+
+    markCompletionMonitorFailed.addCatch(sendCompletionCheckFailedMetric, { resultPath: JsonPath.DISCARD });
+    markCompletionMonitorFailed.next(sendCompletionCheckFailedMetric);
+    checkCompletion.addCatch(markCompletionMonitorFailed, { resultPath: "$.error" });
 
     // Send START command to all tasks in the region
     const sendStartCommand = new LambdaInvoke(this, "Send START Command", {
@@ -447,7 +519,10 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
       },
     });
     prepareStartCommandFailure.next(phase2ErrorCleanup);
-    sendStartCommand.addCatch(prepareStartCommandFailure, { resultPath: "$.error" });
+    sendStartCommand.addCatch(
+      this.buildStepFailedMetric(props, "Send START Command", true, prepareStartCommandFailure),
+      { resultPath: "$.error" }
+    );
 
     // Execution Map — fans out per region from stabilization results.
     //
@@ -545,7 +620,9 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
       resultPath: "$.errorReason",
     });
     setResultsParsingErrorReason.next(setScenarioStatusCleaningUp);
-    parseResult.addCatch(setResultsParsingErrorReason, { resultPath: "$.error" });
+    parseResult.addCatch(this.buildStepFailedMetric(props, "Parse Results", false, setResultsParsingErrorReason), {
+      resultPath: "$.error",
+    });
 
     // Set Status: parsing results
     const setScenarioStatusParsingResults = new LambdaInvoke(this, "Set Status: parsing results", {
@@ -731,6 +808,52 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
     testStart.next(stabilizationMap);
 
     return { testStart };
+  }
+
+  // ─── Failure metrics ─────────────────────────────────────
+  // A crashed or timed-out Lambda can't report itself, so its catch does. Never blocks `next`.
+
+  private buildFailureMetric(
+    props: TaskRunnerStepFunctionConstructProps,
+    options: { readonly id: string; readonly data: Record<string, string>; readonly next: IChainable }
+  ): LambdaInvoke {
+    const metric = new LambdaInvoke(this, options.id, {
+      lambdaFunction: props.metricsEmitter,
+      payload: TaskInput.fromObject({
+        solutionId: props.solution.id,
+        uuid: props.uuid,
+        version: props.solution.version,
+        metricUrl: SOLUTIONS_METRICS_ENDPOINT,
+        accountId: Aws.ACCOUNT_ID,
+        metricSchemaVersion: OPERATIONAL_METRIC_EVENT_VERSION,
+        data: options.data,
+      }),
+      resultPath: JsonPath.DISCARD,
+    });
+    metric.addCatch(options.next, { resultPath: JsonPath.DISCARD });
+    metric.next(options.next);
+    return metric;
+  }
+
+  // `regional` adds the Region for states that run once per Region.
+  private buildStepFailedMetric(
+    props: TaskRunnerStepFunctionConstructProps,
+    state: string,
+    regional: boolean,
+    next: IChainable
+  ): LambdaInvoke {
+    return this.buildFailureMetric(props, {
+      id: `Step Failed: ${state}`,
+      data: {
+        Type: "OrchestrationStepFailed",
+        "TestId.$": "$.testId",
+        "TestRunId.$": "$.testRunId",
+        ...(regional && { "Region.$": "$.testTaskConfig.region" }),
+        State: state,
+        "Error.$": "$.error.Error",
+      },
+      next,
+    });
   }
 
   // ─── Infrastructure ──────────────────────────────────────

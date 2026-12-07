@@ -235,6 +235,8 @@ export interface CompletionMonitoringEvent {
   readonly pollIntervalSeconds: number;
   /** Epoch millis for this region's non-extendable framework-warning grace period. */
   readonly warningDeadline?: number;
+  /** From `$$.State.RetryCount`; absent on older runs. */
+  readonly retryCount?: number;
   /** Reason for failure — forwarded to test-cleanup when timedOut is true */
   readonly errorReason?: string;
 }
