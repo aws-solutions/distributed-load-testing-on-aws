@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # amazonlinux:2023-minimal
-FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:2e4204014461fc46abcd28b6d2bf6e90ede7b4bd43b83d4a43b5bf8a55abc2b2
+FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:25794959aab7b0b78fc72e6d4efc8231edb514e90b776be67dd693d2f7ecbd84
 
 # Python runs the Locust process and the sidecar; Node runs the DLT entrypoint.
 # jq reads the pinned Locust version out of locust.json, matching the sibling

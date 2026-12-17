@@ -9379,11 +9379,6 @@ exports[`Distributed Load Testing Headless stack test 1`] = `
                     ],
                   },
                 },
-                "StringEquals": {
-                  "aws:SourceAccount": {
-                    "Ref": "AWS::AccountId",
-                  },
-                },
               },
               "Effect": "Allow",
               "Principal": {
