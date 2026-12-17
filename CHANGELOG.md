@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.9] - 2026-12-17
+
+### Security
+
+- Updated `aws-cdk-lib` to 2.279.0, which bundles `minimatch` 11.0.12, to address a known vulnerability in `minimatch`.
+- Updated the load-tester base images to Amazon Linux 2023.12.20261215, which includes `nodejs24` 24.24.0-1.amzn2023.0.1, `libX11` 1.8.10-2.amzn2023.0.4, `alsa-lib` 1.2.7.2-1.amzn2023.0.6, and `shadow-utils` 4.9-12.amzn2023.0.5, to address known vulnerabilities in those packages.
+- Updated `semver` to 6.3.2 and 7.8.6, AWS Solutions Constructs to 2.107.1, and the `aws-cdk` CLI to 2.1151.0, which bundles `semver` 7.8.6, to address a known vulnerability in `semver`.
+- Updated `vite` to 7.3.8 to address a known vulnerability.
+
 ## [4.3.8] - 2026-12-08
 
 ### Changed

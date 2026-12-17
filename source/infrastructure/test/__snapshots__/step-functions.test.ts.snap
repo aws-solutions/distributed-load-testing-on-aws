@@ -541,11 +541,6 @@ exports[`DLT API Test 1`] = `
                     ],
                   },
                 },
-                "StringEquals": {
-                  "aws:SourceAccount": {
-                    "Ref": "AWS::AccountId",
-                  },
-                },
               },
               "Effect": "Allow",
               "Principal": {

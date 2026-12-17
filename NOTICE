@@ -229,7 +229,7 @@ argparse@1.0.10 under the MIT license
 argparse@2.0.1 under the Python-2.0 license
 minimatch@3.1.5 under the ISC license
 minimatch@5.1.9 under the ISC license
-minimatch@11.0.9 under the BlueOak-1.0.0 license
+minimatch@11.0.12 under the BlueOak-1.0.0 license
 fastq under the ISC license
 @ungap/structured-clone under the ISC license
 which under the ISC license
