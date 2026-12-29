@@ -52,6 +52,8 @@ export interface TestRunnerLambdasConstructProps {
   readonly mainStackRegion: string;
   // ECS CloudWatch log group name (for metric filters)
   readonly ecsCloudWatchLogGroup: string;
+  // Hub AssignPublicIp parameter value, applied only in Regions using an existing VPC
+  readonly assignPublicIp: string;
 }
 
 /**
@@ -344,6 +346,7 @@ export class TestRunnerLambdasConstruct extends Construct {
         UUID: props.uuid,
         METRIC_URL: SOLUTIONS_METRICS_ENDPOINT,
         AWS_ACCOUNT_ID: Aws.ACCOUNT_ID,
+        ASSIGN_PUBLIC_IP: props.assignPublicIp,
       },
       runtime: Runtime.NODEJS_24_X,
       architecture: Architecture.ARM_64,
@@ -674,6 +677,7 @@ export class TestRunnerLambdasConstruct extends Construct {
         UUID: props.uuid,
         METRIC_URL: SOLUTIONS_METRICS_ENDPOINT,
         AWS_ACCOUNT_ID: Aws.ACCOUNT_ID,
+        AWS_PARTITION: Aws.PARTITION,
       },
     });
 

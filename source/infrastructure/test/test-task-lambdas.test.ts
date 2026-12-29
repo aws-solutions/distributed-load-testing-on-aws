@@ -73,6 +73,7 @@ test("DLT Task Lambda Test", () => {
     uuid: "testId",
     mainStackRegion: "us-east-1",
     ecsCloudWatchLogGroup: "/ecs/dlt-load-tester",
+    assignPublicIp: "ENABLED",
   });
   expect(createTemplateWithoutS3Key(stack)).toMatchSnapshot();
 

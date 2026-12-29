@@ -81,7 +81,7 @@ exports[`DLT API Test 1`] = `
                   "Arn",
                 ],
               },
-              "","Payload.$":"$"}},"Task Runner failed?":{"Type":"Choice","Choices":[{"And":[{"Variable":"$.status","IsPresent":true},{"Variable":"$.status","StringEquals":"FAILED"}],"Next":"Phase 1 Map End"}],"Default":"Check Stabilization"},"Check Stabilization":{"Next":"Service stable?","Retry":[{"ErrorEquals":["Lambda.ClientExecutionTimeoutException","Lambda.ServiceException","Lambda.AWSLambdaException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":6,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"Step Failed: Check Stabilization"}],"Type":"Task","InputPath":"$","OutputPath":"$.Payload","Resource":"arn:",
+              "","Payload.$":"$"}},"Task Runner failed?":{"Type":"Choice","Choices":[{"And":[{"Variable":"$.status","IsPresent":true},{"Variable":"$.status","StringEquals":"FAILED"}],"Next":"Phase 1 Map End"}],"Default":"Check Stabilization"},"Check Stabilization":{"Next":"Service stable?","Retry":[{"ErrorEquals":["Lambda.ClientExecutionTimeoutException","Lambda.ServiceException","Lambda.AWSLambdaException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":6,"BackoffRate":2},{"ErrorEquals":["AccessDeniedException"],"IntervalSeconds":5,"MaxAttempts":3,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"Step Failed: Check Stabilization"}],"Type":"Task","InputPath":"$","OutputPath":"$.Payload","Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -92,7 +92,7 @@ exports[`DLT API Test 1`] = `
                   "Arn",
                 ],
               },
-              "","Payload.$":"$"}},"Wait 10s - stabilization":{"Type":"Wait","Seconds":10,"Next":"Check Stabilization"},"Service stable?":{"Type":"Choice","Choices":[{"Variable":"$.status","StringEquals":"READY","Next":"Phase 1 Map End"},{"Variable":"$.status","StringEquals":"FAILED","Next":"Phase 1 Map End"}],"Default":"Wait 10s - stabilization"},"Phase 1 Map End":{"Type":"Pass","End":true},"Phase 1 Error Cleanup":{"Next":"Phase 1 Map End","Retry":[{"ErrorEquals":["Lambda.ClientExecutionTimeoutException","Lambda.ServiceException","Lambda.AWSLambdaException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":6,"BackoffRate":2}],"Type":"Task","InputPath":"$","ResultPath":null,"Resource":"arn:",
+              "","Payload.$":"States.JsonMerge($, States.StringToJson(States.Format('\\\\{\\"retryCount\\":{}\\\\}', $$.State.RetryCount)), false)"}},"Wait 10s - stabilization":{"Type":"Wait","Seconds":10,"Next":"Check Stabilization"},"Service stable?":{"Type":"Choice","Choices":[{"Variable":"$.status","StringEquals":"READY","Next":"Phase 1 Map End"},{"Variable":"$.status","StringEquals":"FAILED","Next":"Phase 1 Map End"}],"Default":"Wait 10s - stabilization"},"Phase 1 Map End":{"Type":"Pass","End":true},"Phase 1 Error Cleanup":{"Next":"Phase 1 Map End","Retry":[{"ErrorEquals":["Lambda.ClientExecutionTimeoutException","Lambda.ServiceException","Lambda.AWSLambdaException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":6,"BackoffRate":2}],"Type":"Task","InputPath":"$","ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },

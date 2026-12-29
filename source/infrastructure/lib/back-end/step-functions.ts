@@ -149,9 +149,18 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
     phase1ErrorCleanup.next(phase1MapEnd);
 
     // Stabilization polling loop: Wait 10s → Check → Choice
+    // Adds the retry count so the checker can report a recovered check.
     const checkStabilization = new LambdaInvoke(this, "Check Stabilization", {
       lambdaFunction: props.stabilizationChecker,
       inputPath: "$",
+      payload: TaskInput.fromJsonPathAt(
+        JsonPath.jsonMerge(
+          JsonPath.entirePayload,
+          JsonPath.stringToJson(
+            JsonPath.format(String.raw`\{"retryCount":{}\}`, JsonPath.stringAt("$$.State.RetryCount"))
+          )
+        )
+      ),
       outputPath: "$.Payload",
     });
 
@@ -166,6 +175,15 @@ export class TaskRunnerStepFunctionConstruct extends Construct {
 
     waitStabilization.next(checkStabilization);
     checkStabilization.next(stabilizationChoice);
+    // ECS occasionally denies the tag-scoped DescribeServices for a tagged
+    // service, then allows it seconds later. Waits are 5, 10, and 20s; jitter
+    // could shrink them all to under a second.
+    checkStabilization.addRetry({
+      errors: ["AccessDeniedException"],
+      interval: Duration.seconds(5),
+      maxAttempts: 3,
+      backoffRate: 2,
+    });
     checkStabilization.addCatch(
       this.buildStepFailedMetric(props, "Check Stabilization", true, preparePhase1FailureCleanup),
       { resultPath: "$.error" }

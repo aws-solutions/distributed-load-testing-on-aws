@@ -1,6 +1,6 @@
 {
   "name": "@amzn/dlt-cli",
-  "version": "4.3.9",
+  "version": "4.3.10",
   "description": "CLI tool for Distributed Load Testing on AWS",
   "type": "module",
   "license": "Apache-2.0",

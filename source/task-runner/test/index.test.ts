@@ -9,6 +9,7 @@ vi.mock("../src/task-definition.js", () => ({
 }));
 vi.mock("../src/service.js", () => ({
   createEcsService: vi.fn(),
+  resolveAssignPublicIp: vi.fn(() => "DISABLED"),
 }));
 vi.mock("../src/dashboard.js", () => ({
   createDashboard: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("@amzn/dlt-common", async () => {
         SCENARIOS_BUCKET: "dlt-bucket",
         MAIN_STACK_REGION: "us-east-1",
         AWS_ACCOUNT_ID: "123456789012",
+        ASSIGN_PUBLIC_IP: "DISABLED",
       };
       return envMap[name] ?? `mock-${name}`;
     }),
@@ -71,7 +73,7 @@ import { SETUP_ERROR_MESSAGES, SetupErrorCode } from "@amzn/dlt-common";
 
 import { createDashboard } from "../src/dashboard.js";
 import { handler } from "../src/index.js";
-import { createEcsService } from "../src/service.js";
+import { createEcsService, resolveAssignPublicIp } from "../src/service.js";
 import { createTestTaskDefinition } from "../src/task-definition.js";
 
 const mockCreateTaskDef = vi.mocked(createTestTaskDefinition);
@@ -101,6 +103,7 @@ function makeEvent() {
       taskCount: 10,
       subnetA: "subnet-aaa",
       subnetB: "subnet-bbb",
+      existingVpc: false,
       taskSecurityGroup: "sg-123",
       ecsCloudWatchLogGroup: "/ecs/dlt-load-tester",
       taskRoleArn: "arn:aws:iam::123456789:role/task-role",
@@ -189,6 +192,14 @@ describe("handler", () => {
     expect(params.serviceName).toBe("dlt-test-abc123-us-east-1");
     expect(params.desiredCount).toBe(10);
     expect(params.subnets).toEqual(["subnet-aaa", "subnet-bbb"]);
+  });
+
+  it("should resolve assignPublicIp from the hub setting and the Region's existingVpc flag", async () => {
+    const event = makeEvent();
+    await handler({ ...event, testTaskConfig: { ...event.testTaskConfig, existingVpc: true } });
+
+    expect(vi.mocked(resolveAssignPublicIp)).toHaveBeenCalledWith("DISABLED", true);
+    expect(mockCreateService.mock.calls[0]?.[0].assignPublicIp).toBe("DISABLED");
   });
 
   it("should call createDashboard", async () => {

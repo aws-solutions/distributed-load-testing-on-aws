@@ -29,6 +29,8 @@ const testingResourcesConfigFile = async (config) => {
         region: config.region,
         subnetA: config.subnetA,
         subnetB: config.subnetB,
+        // Custom resource properties arrive as strings
+        existingVpc: config.existingVpc === "true",
         taskSecurityGroup: config.taskSecurityGroup,
         taskCluster: config.taskCluster,
         ...(config.taskDefinition != null && { taskDefinition: config.taskDefinition }),

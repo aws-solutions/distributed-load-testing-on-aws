@@ -578,6 +578,13 @@ exports[`Distributed Load Testing Regional stack test 1`] = `
               "Arn",
             ],
           },
+          "existingVpc": {
+            "Fn::If": [
+              "CreateFargateVPCResources",
+              false,
+              true,
+            ],
+          },
           "region": {
             "Ref": "AWS::Region",
           },

@@ -1,7 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import createWrapper from "@cloudscape-design/components/test-utils/dom";
 import { afterEach, vi } from "vitest";
@@ -23,6 +23,7 @@ vi.mock("../../utils/dateValidation", () => ({
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("ScenarioDetailsPage", () => {
@@ -589,6 +590,10 @@ describe("ScenarioDetailsPage", () => {
   // refresh, so auto-refresh died permanently. The manual handler now bumps
   // refreshTrigger, so polling must continue after a manual refresh.
   it("keeps auto-refresh polling after a manual refresh", async () => {
+    // Fake timers run the 5 s polling interval without waiting for it. shouldAdvanceTime keeps
+    // time moving on its own, so the mock server's responses and the user event still complete.
+    // afterEach restores real timers, even if this test times out.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     let scenarioFetchCount = 0;
     server.use(
       http.get(MOCK_SERVER_URL + ApiEndpoints.SCENARIOS + "/:testId", () => {
@@ -597,7 +602,7 @@ describe("ScenarioDetailsPage", () => {
       }),
     );
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderAppContent({ initialRoute: "/scenarios/Ic4PBihoJY" });
 
     // RUNNING status auto-enables refresh (5s default interval).
@@ -614,9 +619,15 @@ describe("ScenarioDetailsPage", () => {
     await waitFor(() => expect(scenarioFetchCount).toBeGreaterThan(afterManual));
     const afterClick = scenarioFetchCount;
 
-    // Wait past the 5s polling interval: another automatic refresh must fire.
-    await waitFor(() => expect(scenarioFetchCount).toBeGreaterThan(afterClick), { timeout: 8000 });
-  }, 15000);
+    // Step through the 5s polling interval until another automatic refresh fires. The page
+    // restarts its timer only after the manual refresh's request settles, so a single jump
+    // right after the click could run before the timer exists. The steps run outside waitFor,
+    // because advancing fake time would also run out waitFor's own timeout.
+    for (let step = 0; step < 10 && scenarioFetchCount <= afterClick; step++) {
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+    }
+    expect(scenarioFetchCount).toBeGreaterThan(afterClick);
+  });
 
   it("shows error notification when delete API fails", async () => {
     server.use(

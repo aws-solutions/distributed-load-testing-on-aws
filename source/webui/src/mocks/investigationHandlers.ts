@@ -9,9 +9,10 @@ import type {
   InvestigationFindingsResponse,
 } from "../models/investigation";
 import { InvestigationStatus } from "../models/investigation";
+import { mockResponseDelay } from "./responseDelay";
 
 const ok = async (payload: object, status = 200) => {
-  await delay(200);
+  await delay(mockResponseDelay());
   return HttpResponse.json(payload, { status, headers: [["Access-Control-Allow-Origin", "*"]] });
 };
 

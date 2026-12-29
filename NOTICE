@@ -462,7 +462,7 @@ flat-cache under the MIT license
 flatted under the ISC license
 keyv under the MIT license
 json-buffer under the MIT license
-rimraf under the ISC license
+rimraf under the BlueOak-1.0.0 license
 glob@7.2.3 under the ISC license
 glob@14.0.6 under the BlueOak-1.0.0 license
 fs.realpath under the ISC license
@@ -733,7 +733,6 @@ combined-stream under the MIT license
 delayed-stream under the MIT license
 mime-types under the MIT license
 mime-db under the MIT license
-proxy-from-env under the MIT license
 is-buffer under the MIT license
 @aws-sdk/core under the Apache-2.0 license
 @smithy/core under the Apache-2.0 license

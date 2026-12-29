@@ -68,6 +68,7 @@ function makeRegion(region: string, status: StabilizationStatus, readyTimestamp 
       taskCount: 5,
       subnetA: "subnet-aaa",
       subnetB: "subnet-bbb",
+      existingVpc: false,
       taskSecurityGroup: "sg-123",
       ecsCloudWatchLogGroup: "/ecs/dlt-load-tester",
       taskRoleArn: `arn:aws:iam::123456789:role/dlt-task-role-${region}`,

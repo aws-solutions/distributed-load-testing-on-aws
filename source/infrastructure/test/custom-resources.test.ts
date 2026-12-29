@@ -49,6 +49,7 @@ test("DLT API Test", () => {
     nativeTaskDefinitions: { locust: "task:def:locust:arn:123" },
     subnetA: "subnet-123",
     subnetB: "subnet-abc",
+    existingVpc: "true",
     version: "testVersion",
     taskRoleArn: "arn:aws:iam::123456789:role/task-role",
     executionRoleArn: "arn:aws:iam::123456789:role/exec-role",

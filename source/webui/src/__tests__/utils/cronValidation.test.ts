@@ -46,7 +46,6 @@ describe("Cron Validation", () => {
       { desc: "day of week range by name", fields: { cronMinutes: "0", cronHours: "0", cronDayOfMonth: "*", cronMonth: "*", cronDayOfWeek: "MON-FRI" } },
       { desc: "every third tuesday of the month", fields: { cronMinutes: "0", cronHours: "0", cronDayOfMonth: "*", cronMonth: "*", cronDayOfWeek: "2#3" } },
       { desc: "every third tuesday by name", fields: { cronMinutes: "0", cronHours: "0", cronDayOfMonth: "*", cronMonth: "*", cronDayOfWeek: "tue#3" } },
-      { desc: "First and last day of week", fields: { cronMinutes: "0", cronHours: "0", cronDayOfMonth: "*", cronMonth: "*", cronDayOfWeek: "0,L" } },
     ];
 
     for (const { desc, fields } of validCases) {
@@ -71,6 +70,8 @@ describe("Cron Validation", () => {
       { desc: "day of week 7", fields: { cronMinutes: "0", cronHours: "0", cronDayOfMonth: "*", cronMonth: "*", cronDayOfWeek: "7" } },
       { desc: "day of week 8", fields: { cronMinutes: "0", cronHours: "0", cronDayOfMonth: "*", cronMonth: "*", cronDayOfWeek: "8" } },
       { desc: "only one expression allowed when using '#' in day of week", fields: { cronMinutes: "0", cronHours: "0", cronDayOfMonth: "*", cronMonth: "*", cronDayOfWeek: "2#3,5" } },
+      { desc: "standalone L in day of week", fields: { cronMinutes: "0", cronHours: "0", cronDayOfMonth: "*", cronMonth: "*", cronDayOfWeek: "L" } },
+      { desc: "standalone L in a day of week list", fields: { cronMinutes: "0", cronHours: "0", cronDayOfMonth: "*", cronMonth: "*", cronDayOfWeek: "0,L" } },
     ];
 
     for (const { desc, fields } of invalidCases) {
