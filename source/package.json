@@ -1,6 +1,6 @@
 {
   "name": "source",
-  "version": "4.3.9",
+  "version": "4.3.10",
   "private": true,
   "description": "ESLint and prettier dependencies to be used within the solution",
   "license": "Apache-2.0",
@@ -44,6 +44,9 @@
   "overrides": {
     "@typescript-eslint/typescript-estree": {
       "minimatch": "^11.0.1"
+    },
+    "flat-cache": {
+      "rimraf": "^6.1.6"
     }
   }
 }

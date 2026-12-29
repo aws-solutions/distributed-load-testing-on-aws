@@ -8,16 +8,16 @@ import { delay, http, HttpResponse } from "msw";
 import { generateMockTestRunDetails, generateTestScenarios, ScenarioItem } from "../__tests__/test-data-factory";
 import { ApiEndpoints } from "../store/solutionApi.ts";
 import { investigationHandlers } from "./investigationHandlers.ts";
+import { mockResponseDelay } from "./responseDelay.ts";
 
 /**
  * Return a 200 OK http response with the given payload.
- * Delays the response by 200ms to simulate realistic latency and allow
- * to test a loading spinner etc on the UI.
+ * Delays the response by mockResponseDelay() unless the caller passes a delay.
  *
  * @param payload
  * @param delayMilliseconds
  */
-export const ok = async (payload: object | object[], delayMilliseconds: number = 200) => {
+export const ok = async (payload: object | object[], delayMilliseconds: number = mockResponseDelay()) => {
   await delay(delayMilliseconds);
   return HttpResponse.json(payload, {
     status: 200,

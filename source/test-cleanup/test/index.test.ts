@@ -4,7 +4,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TestCleanupEvent } from "@amzn/dlt-common";
-import { TestStatus } from "@amzn/dlt-common";
+import { OperationalMetricEvent, sendOperationalMetric, TestStatus } from "@amzn/dlt-common";
+
+// The handler reads the partition when the module loads.
+vi.hoisted(() => {
+  process.env["AWS_PARTITION"] = "aws";
+});
 
 // Mock all dependency modules before importing handler
 vi.mock("../src/service-cleanup.js", () => ({
@@ -89,6 +94,7 @@ function makeEvent(overrides?: Partial<TestCleanupEvent>): TestCleanupEvent {
       taskCount: 10,
       subnetA: "subnet-aaa",
       subnetB: "subnet-bbb",
+      existingVpc: false,
       taskSecurityGroup: "sg-123",
       ecsCloudWatchLogGroup: "/ecs/dlt-load-tester",
       taskRoleArn: "arn:aws:iam::123456789:role/dlt-task-role",
@@ -248,6 +254,49 @@ describe("handler", () => {
     await expect(handler(makeEvent())).rejects.toThrow("ECS API error");
     // Best-effort DDB update should have been attempted
     expect(vi.mocked(UpdateCommand)).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the error name and the sanitized message in CleanupFailed", async () => {
+    const error = new Error(
+      "User: arn:aws:sts::123456789012:assumed-role/DLTTestCleanupRole/fn is not authorized to perform: " +
+        "ecs:UpdateService on resource: arn:aws:ecs:us-east-1:123456789012:service/cluster/dlt-test-abc123-us-east-1"
+    );
+    error.name = "AccessDeniedException";
+    mockDrain.mockRejectedValueOnce(error);
+
+    await expect(handler(makeEvent())).rejects.toThrow("not authorized");
+
+    expect(vi.mocked(sendOperationalMetric)).toHaveBeenCalledWith(expect.anything(), {
+      Type: OperationalMetricEvent.CleanupFailed,
+      TestId: "test-abc123",
+      TestRunId: "run-001",
+      Region: "us-east-1",
+      ErrorName: "AccessDeniedException",
+      Error: "User: <arn> is not authorized to perform: ecs:UpdateService on resource: <arn>",
+    });
+  });
+
+  it.each(["aws-us-gov", ""])("leaves the message out of CleanupFailed in partition %j", async (partition) => {
+    vi.resetModules();
+    vi.stubEnv("AWS_PARTITION", partition);
+    try {
+      const { handler: freshHandler } = await import("../src/index.js");
+      const common = await import("@amzn/dlt-common");
+      const service = await import("../src/service-cleanup.js");
+      vi.mocked(service.drainAndDeleteService).mockRejectedValueOnce(new Error("secret detail"));
+
+      await expect(freshHandler(makeEvent())).rejects.toThrow("secret detail");
+
+      const metric = vi
+        .mocked(common.sendOperationalMetric)
+        .mock.calls.map(([, data]) => data)
+        .find((data) => data.Type === OperationalMetricEvent.CleanupFailed);
+      expect(metric).toMatchObject({ ErrorName: "Error" });
+      expect(metric).not.toHaveProperty("Error");
+    } finally {
+      vi.unstubAllEnvs();
+      process.env["AWS_PARTITION"] = "aws";
+    }
   });
 
   it("should throw the original error even when best-effort DDB update also fails", async () => {

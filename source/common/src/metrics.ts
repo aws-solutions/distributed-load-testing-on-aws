@@ -47,6 +47,8 @@ export enum OperationalMetricEvent {
   CompletionCheckFailed = "CompletionCheckFailed",
   /** Task Status Checker: a completion check succeeded after one or more retries */
   CompletionCheckRecovered = "CompletionCheckRecovered",
+  /** Stabilization Checker: a stabilization check succeeded after one or more retries */
+  StabilizationCheckRecovered = "StabilizationCheckRecovered",
   /** Step Function: a state's Lambda failed or timed out, and its catch ended the Region or the run */
   OrchestrationStepFailed = "OrchestrationStepFailed",
   /** SFN Failure Handler: the whole execution failed or timed out */
@@ -178,6 +180,13 @@ export interface CompletionCheckRecoveredMetric extends RegionalMetricData {
   readonly RetryCount: number;
 }
 
+/** Stabilization Checker: a stabilization check succeeded after one or more retries. */
+export interface StabilizationCheckRecoveredMetric extends RegionalMetricData {
+  readonly Type: OperationalMetricEvent.StabilizationCheckRecovered;
+  /** Retries before this attempt succeeded. */
+  readonly RetryCount: number;
+}
+
 /** Step Function: a state's Lambda failed or timed out. `Region` is left out for whole-run states. */
 export interface OrchestrationStepFailedMetric extends BaseMetricData {
   readonly Type: OperationalMetricEvent.OrchestrationStepFailed;
@@ -233,10 +242,13 @@ export interface CleanupCompleteMetric extends RegionalMetricData {
   readonly FinalStatus: string;
 }
 
-/** Test Cleanup: ECS cleanup error. */
+/** Test Cleanup: ECS cleanup error. The fields are sanitized with `sanitizeStopReason()`. */
 export interface CleanupFailedMetric extends RegionalMetricData {
   readonly Type: OperationalMetricEvent.CleanupFailed;
-  readonly Error: string;
+  /** The error's name, sanitized for egress. */
+  readonly ErrorName?: string;
+  /** The error's message, sanitized for egress. Sent only in the `aws` partition. */
+  readonly Error?: string;
 }
 
 /** Discriminated union of all operational metric event payloads. */
@@ -254,6 +266,7 @@ export type OperationalMetricData =
   | CompletionThresholdBreachedMetric
   | CompletionCheckFailedMetric
   | CompletionCheckRecoveredMetric
+  | StabilizationCheckRecoveredMetric
   | OrchestrationStepFailedMetric
   | ExecutionFailedMetric
   | TaskFailureMetric

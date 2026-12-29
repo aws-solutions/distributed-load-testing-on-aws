@@ -4,7 +4,7 @@
 import type { CreateServiceCommandInput } from "@aws-sdk/client-ecs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateEcsServiceParams } from "../src/service.js";
-import { createEcsService } from "../src/service.js";
+import { createEcsService, resolveAssignPublicIp } from "../src/service.js";
 
 const mockSend = vi.fn<(command: { input: unknown }) => Promise<unknown>>();
 
@@ -27,6 +27,7 @@ function baseParams(overrides?: Partial<CreateEcsServiceParams>): CreateEcsServi
     desiredCount: 10,
     subnets: ["subnet-aaa", "subnet-bbb"],
     securityGroup: "sg-123",
+    assignPublicIp: "ENABLED",
     testId: "test-abc123",
     testRunId: "run-001",
     solutionId: "SO0062",
@@ -95,6 +96,20 @@ describe("createEcsService", () => {
     ]);
   });
 
+  it("should pass DISABLED assignPublicIp to CreateServiceCommand", async () => {
+    mockSend.mockResolvedValueOnce({
+      service: {
+        serviceArn: "arn:aws:ecs:us-east-1:123456789:service/dlt-cluster/dlt-test-abc123-us-east-1",
+        serviceName: "dlt-test-abc123-us-east-1",
+      },
+    });
+
+    await createEcsService(baseParams({ assignPublicIp: "DISABLED" }));
+
+    const input = callInput(0) as CreateServiceCommandInput;
+    expect(input.networkConfiguration?.awsvpcConfiguration?.assignPublicIp).toBe("DISABLED");
+  });
+
   it("should throw if no service ARN is returned", async () => {
     mockSend.mockResolvedValueOnce({ service: { serviceArn: undefined } });
 
@@ -111,5 +126,16 @@ describe("createEcsService", () => {
     mockSend.mockRejectedValueOnce(new Error("Service limit exceeded"));
 
     await expect(createEcsService(baseParams())).rejects.toThrow("Service limit exceeded");
+  });
+});
+
+describe("resolveAssignPublicIp", () => {
+  it.each([
+    ["DISABLED", true, "DISABLED"],
+    ["ENABLED", true, "ENABLED"],
+    ["DISABLED", false, "ENABLED"],
+    ["ENABLED", false, "ENABLED"],
+  ] as const)("hub setting %s with existingVpc %s resolves to %s", (hubSetting, existingVpc, expected) => {
+    expect(resolveAssignPublicIp(hubSetting, existingVpc)).toBe(expected);
   });
 });

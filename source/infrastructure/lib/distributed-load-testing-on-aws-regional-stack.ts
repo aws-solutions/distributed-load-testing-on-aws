@@ -240,6 +240,7 @@ export class RegionalInfrastructureDLTStack extends Stack {
       taskSecurityGroup: fargateResources.ecsSecurityGroupId,
       subnetA: fargateSubnetA,
       subnetB: fargateSubnetB,
+      existingVpc: Fn.conditionIf(createFargateVpcResourcesCondition.logicalId, false, true).toString(),
       version: props.solution.version,
       taskRoleArn: fargateResources.taskRoleArn,
       executionRoleArn: fargateResources.taskExecutionRoleArn,

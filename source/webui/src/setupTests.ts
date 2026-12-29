@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import "@testing-library/jest-dom";
+import { configure } from "@testing-library/react";
 import { Amplify } from "aws-amplify";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { MOCK_SERVER_URL, server } from "./__tests__/server";
+import { setMockResponseDelay } from "./mocks/responseDelay";
 
 // The MSW (Mock Service Worker) can't intercept Amplify API calls with the native fetch. The following statement loads web APIs from undici in order to enable MSW to intercept Amplify API calls.
 import { fetch, Headers, Request, Response } from 'undici';
@@ -17,6 +19,13 @@ Object.assign(globalThis, {
 });
 
 process.env.TZ = "UTC"; // fix environment timezone for tests to UTC
+
+// Whole Cloudscape pages render in jsdom here, and on a busy host that can take over Testing
+// Library's 1 s default, so every findBy* and waitFor gets 5 s.
+configure({ asyncUtilTimeout: 5000 });
+
+// Tests don't wait for mock API responses unless a handler passes its own delay.
+setMockResponseDelay(0);
 
 /**
  * Tracks every outstanding animation frame so it can be cancelled when a test ends.

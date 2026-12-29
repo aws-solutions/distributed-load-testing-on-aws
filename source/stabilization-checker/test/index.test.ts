@@ -33,6 +33,7 @@ vi.mock("@amzn/dlt-common", async () => {
   };
 });
 
+import { OperationalMetricEvent, sendOperationalMetric } from "@amzn/dlt-common";
 import { handler } from "../src/index.js";
 import { checkStabilization } from "../src/stabilization-check.js";
 
@@ -54,6 +55,7 @@ function makeEvent(overrides: Record<string, unknown> = {}) {
       taskCount: 5,
       subnetA: "subnet-aaa",
       subnetB: "subnet-bbb",
+      existingVpc: false,
       taskSecurityGroup: "sg-123",
       ecsCloudWatchLogGroup: "/ecs/dlt-load-tester",
       taskRoleArn: "arn:aws:iam::123456789:role/dlt-task-role",
@@ -77,6 +79,38 @@ describe("handler", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("reports a retried poll whose ECS check succeeds as recovered", async () => {
+    mockCheckStabilization.mockResolvedValue({ isStable: false, isFailed: false, runningCount: 3 });
+
+    const result = await handler(makeEvent({ retryCount: 2 }));
+
+    expect(result.status).toBe("PENDING");
+    expect(sendOperationalMetric).toHaveBeenCalledWith(expect.anything(), {
+      Type: OperationalMetricEvent.StabilizationCheckRecovered,
+      TestId: "test-abc123",
+      TestRunId: "run-001",
+      Region: "us-east-1",
+      RetryCount: 2,
+    });
+    expect(result).not.toHaveProperty("retryCount");
+  });
+
+  it.each([{}, { retryCount: 0 }])("reports no recovery for a poll that was not retried (%o)", async (overrides) => {
+    mockCheckStabilization.mockResolvedValue({ isStable: false, isFailed: false, runningCount: 3 });
+
+    await handler(makeEvent(overrides));
+
+    expect(sendOperationalMetric).not.toHaveBeenCalled();
+  });
+
+  it("reports no recovery when the retried ECS check fails again", async () => {
+    mockCheckStabilization.mockRejectedValue(Object.assign(new Error("denied"), { name: "AccessDeniedException" }));
+
+    await expect(handler(makeEvent({ retryCount: 1 }))).rejects.toThrow("denied");
+
+    expect(sendOperationalMetric).not.toHaveBeenCalled();
   });
 
   it("should return READY when service is stable", async () => {

@@ -1,4 +1,4 @@
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023-minimal@sha256:25794959aab7b0b78fc72e6d4efc8231edb514e90b776be67dd693d2f7ecbd84
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023-minimal@sha256:115cd96018a95d1e173735e9f947986b0fe2bd6015e4e3f6e9dea9130f303c65
 
 # Install system dependencies
 RUN dnf upgrade -y --refresh && \
@@ -40,6 +40,11 @@ RUN $PIP_INSTALL 'setuptools>=83.0.0'
 # Temporary fix for CVE-2026-97687, CVE-2026-97688, and CVE-2026-97689 in urllib3 < 2.8.0
 # bzt 1.17.1 pins urllib3==2.7.0, so this must be upgraded after bzt setup
 RUN $PIP_INSTALL 'urllib3>=2.8.0'
+
+# Temporary fix for CVE-2026-144963 and CVE-2026-144966 in docutils < 0.23.1
+# awscli 1.46.3 pins docutils<=0.19 (it imports docutils at startup for help
+# rendering), so this must be upgraded after awscli setup
+RUN $PIP_INSTALL 'docutils>=0.23.1'
 
 # Install Locust at the version pinned in locust.json
 RUN LOCUST_VERSION=$(jq -r '.version' /frameworks/locust.json) && \

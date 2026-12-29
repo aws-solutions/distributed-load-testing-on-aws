@@ -412,3 +412,27 @@ test("each orchestration step's catch reports OrchestrationStepFailed before its
     });
   }
 });
+
+test("Check Stabilization retries AccessDeniedException and passes the retry count", () => {
+  const { definition } = synthStateMachine();
+  const checkStabilization = definition.States["Stabilization Map"].ItemProcessor.States["Check Stabilization"];
+
+  expect(checkStabilization.Retry).toContainEqual({
+    ErrorEquals: ["AccessDeniedException"],
+    IntervalSeconds: 5,
+    MaxAttempts: 3,
+    BackoffRate: 2,
+  });
+  expect(checkStabilization.Catch).toEqual([
+    { ErrorEquals: ["States.ALL"], ResultPath: "$.error", Next: "Step Failed: Check Stabilization" },
+  ]);
+  // State input plus the retry count, so the checker can report a recovered poll.
+  expect(checkStabilization).toMatchObject({
+    InputPath: "$",
+    OutputPath: "$.Payload",
+    Parameters: {
+      "Payload.$":
+        "States.JsonMerge($, States.StringToJson(States.Format('\\{\"retryCount\":{}\\}', $$.State.RetryCount)), false)",
+    },
+  });
+});

@@ -193,6 +193,15 @@ export const PARAMETERS = {
     constraintDescription: "The Egress CIDR block must be a valid IP CIDR range of the form x.x.x.x/x.",
   },
 
+  AssignPublicIp: {
+    name: "AssignPublicIp",
+    type: "String",
+    allowedValues: ["ENABLED", "DISABLED"],
+    default: "ENABLED",
+    description:
+      "Assign public IP addresses to load test Fargate tasks. Only applies to Regions deployed with an existing VPC; ignored in Regions where the solution creates the VPC. DISABLED requires private egress (NAT gateway or VPC endpoints) to the required AWS services and the target under test. Regional stacks must be updated to this version for the setting to apply in those Regions.",
+  },
+
   UseStableTagging: {
     name: "UseStableTagging",
     type: "String",

@@ -31,7 +31,7 @@ import { ECSClient } from "@aws-sdk/client-ecs";
 import { DynamoDBDocumentClient, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 
 import { createDashboard as createTaurusDashboard } from "./dashboard.js";
-import { createEcsService } from "./service.js";
+import { createEcsService, resolveAssignPublicIp } from "./service.js";
 import { createTestTaskDefinition } from "./task-definition.js";
 
 /**
@@ -51,6 +51,7 @@ const SCENARIOS_TABLE = getRequiredEnv("SCENARIOS_TABLE");
 const SCENARIOS_BUCKET = getRequiredEnv("SCENARIOS_BUCKET");
 const MAIN_STACK_REGION = getRequiredEnv("MAIN_STACK_REGION");
 const AWS_ACCOUNT_ID = getRequiredEnv("AWS_ACCOUNT_ID");
+const ASSIGN_PUBLIC_IP = getRequiredEnv("ASSIGN_PUBLIC_IP");
 
 const metricEnvelope: OperationalMetricEnvelope = {
   solutionId: SOLUTION_ID,
@@ -160,6 +161,7 @@ export async function handler(event: TaskRunnerEvent): Promise<TaskRunnerResult 
     taskCount,
     subnetA,
     subnetB,
+    existingVpc,
     taskSecurityGroup,
     ecsCloudWatchLogGroup,
     taskRoleArn,
@@ -222,6 +224,7 @@ export async function handler(event: TaskRunnerEvent): Promise<TaskRunnerResult 
       desiredCount: taskCount,
       subnets: [subnetA, subnetB],
       securityGroup: taskSecurityGroup,
+      assignPublicIp: resolveAssignPublicIp(ASSIGN_PUBLIC_IP, existingVpc),
       testId,
       testRunId,
       solutionId: SOLUTION_ID,

@@ -97,6 +97,19 @@ describe("#Write Configs::", () => {
     );
   });
 
+  it.each([
+    ["true", true],
+    ["false", false],
+    [undefined, false],
+  ])("should write existingVpc as a boolean when the stack passes %s", async (existingVpc, expected) => {
+    mockDynamoDb.put.mockResolvedValue({});
+
+    await lambda.testingResourcesConfigFile({ ...testingResourcesConfig, existingVpc });
+    expect(mockDynamoDb.put).toHaveBeenCalledWith(
+      expect.objectContaining({ Item: expect.objectContaining({ existingVpc: expected }) })
+    );
+  });
+
   it("should write nativeTaskDefinitions when the hub provides them", async () => {
     mockDynamoDb.put.mockResolvedValue({});
     const nativeTaskDefinitions = {

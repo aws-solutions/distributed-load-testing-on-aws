@@ -77,6 +77,7 @@ function makeRegionConfig(): TestTaskRegionConfig {
     taskCount: 10,
     subnetA: "subnet-aaa",
     subnetB: "subnet-bbb",
+    existingVpc: false,
     taskSecurityGroup: "sg-123",
     ecsCloudWatchLogGroup: "/ecs/dlt-load-tester",
     taskRoleArn: "arn:aws:iam::123456789:role/dlt-task-role",

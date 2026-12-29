@@ -200,6 +200,11 @@ export interface TestTaskRegionConfig {
   readonly taskCount: number;
   readonly subnetA: string;
   readonly subnetB: string;
+  /**
+   * True when the spoke uses a customer-provided VPC, written to DynamoDB by the spoke's custom resource.
+   * Always present: runs reject spokes below the minimum compatible version, which predate this field.
+   */
+  readonly existingVpc: boolean;
   readonly taskSecurityGroup: string;
   readonly ecsCloudWatchLogGroup: string;
   /** Spoke's ECS task role ARN, written to DynamoDB by the spoke's custom resource */

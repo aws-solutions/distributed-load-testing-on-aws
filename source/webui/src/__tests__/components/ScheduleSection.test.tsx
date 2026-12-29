@@ -280,9 +280,9 @@ describe("ScheduleSection", () => {
       expect(screen.getByText("• Mar 5, 2026, 10:00 PM")).toBeInTheDocument();
       expect(screen.getByText("• Mar 6, 2026, 10:00 PM")).toBeInTheDocument();
       expect(screen.getByText("• Mar 7, 2026, 10:00 PM")).toBeInTheDocument();
-      expect(screen.getByText("• Mar 9, 2026, 10:00 PM")).toBeInTheDocument(); // Mar 8 skipped (DST)
-      expect(screen.getByText("• Mar 10, 2026, 10:00 PM")).toBeInTheDocument();
-      expect(screen.queryAllByText("• Mar 11, 2026, 10:00 PM")).toHaveLength(0); // max 5 list items
+      expect(screen.getByText("• Mar 8, 2026, 10:00 PM")).toBeInTheDocument(); // DST starts Mar 8 at 2 AM; 10 PM still occurs
+      expect(screen.getByText("• Mar 9, 2026, 10:00 PM")).toBeInTheDocument();
+      expect(screen.queryAllByText("• Mar 10, 2026, 10:00 PM")).toHaveLength(0); // max 5 list items
     });
 
     test("shows Next Runs until expiration when valid cron expression provided and expire soon provided", () => {
@@ -297,8 +297,9 @@ describe("ScheduleSection", () => {
       expect(screen.getByText("• Mar 5, 2026, 10:00 PM")).toBeInTheDocument();
       expect(screen.getByText("• Mar 6, 2026, 10:00 PM")).toBeInTheDocument();
       expect(screen.getByText("• Mar 7, 2026, 10:00 PM")).toBeInTheDocument();
-      // Mar 8 at 22:00 PDT = Mar 9 05:00 UTC, which is past the expiry of Mar 8 23:59 UTC
-      expect(screen.queryAllByText("• Mar 8, 2026, 10:00 PM")).toHaveLength(0); // Expired
+      // The expiry is the end of Mar 8 in the schedule's timezone (23:59:59 PDT),
+      // so the Mar 8 22:00 PDT run is the last one before it expires.
+      expect(screen.getByText("• Mar 8, 2026, 10:00 PM")).toBeInTheDocument();
       expect(screen.queryAllByText("• Mar 9, 2026, 10:00 PM")).toHaveLength(0); // Expired
     });
 
@@ -682,12 +683,12 @@ describe("ScheduleSection Preservation Properties", () => {
 
     expect(screen.getByText("Next Runs (Local time)")).toBeInTheDocument();
     // Current time is Mar 5, 2026 3:00 PM PST. Next 9AM is Mar 6.
-    // DST starts Mar 8 at 2 AM; cron-parser skips Mar 8 due to the DST transition.
+    // DST starts Mar 8 at 2 AM; 9 AM still occurs that day, so Mar 8 is included.
     expect(screen.getByText("• Mar 6, 2026, 9:00 AM")).toBeInTheDocument();
     expect(screen.getByText("• Mar 7, 2026, 9:00 AM")).toBeInTheDocument();
+    expect(screen.getByText("• Mar 8, 2026, 9:00 AM")).toBeInTheDocument();
     expect(screen.getByText("• Mar 9, 2026, 9:00 AM")).toBeInTheDocument();
     expect(screen.getByText("• Mar 10, 2026, 9:00 AM")).toBeInTheDocument();
-    expect(screen.getByText("• Mar 11, 2026, 9:00 AM")).toBeInTheDocument();
   });
 
   /**

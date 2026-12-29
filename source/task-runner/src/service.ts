@@ -19,10 +19,24 @@ export interface CreateEcsServiceParams {
   readonly desiredCount: number;
   readonly subnets: string[];
   readonly securityGroup: string;
+  readonly assignPublicIp: AssignPublicIp;
   readonly testId: string;
   readonly testRunId: string;
   readonly solutionId: string;
   readonly logger: Logger;
+}
+
+/**
+ * Resolves the public IP setting for a Region's load test tasks.
+ *
+ * The hub's AssignPublicIp parameter only applies to Regions deployed with an
+ * existing (customer-provided) VPC. A solution-created VPC routes egress through
+ * an internet gateway, so its tasks always need public IPs.
+ */
+export function resolveAssignPublicIp(hubSetting: string, existingVpc: boolean): AssignPublicIp {
+  return existingVpc && hubSetting === AssignPublicIp.DISABLED
+    ? AssignPublicIp.DISABLED
+    : AssignPublicIp.ENABLED;
 }
 
 export interface ServiceCreationResult {
@@ -51,13 +65,14 @@ export async function createEcsService(params: CreateEcsServiceParams): Promise<
     desiredCount,
     subnets,
     securityGroup,
+    assignPublicIp,
     testId,
     testRunId,
     solutionId,
     logger,
   } = params;
 
-  logger.info("Creating ECS service", { serviceName, cluster, desiredCount, taskDefinitionArn });
+  logger.info("Creating ECS service", { serviceName, cluster, desiredCount, taskDefinitionArn, assignPublicIp });
 
   const createResponse = await ecs.send(
     new CreateServiceCommand({
@@ -68,7 +83,7 @@ export async function createEcsService(params: CreateEcsServiceParams): Promise<
       launchType: LaunchType.FARGATE,
       networkConfiguration: {
         awsvpcConfiguration: {
-          assignPublicIp: AssignPublicIp.ENABLED,
+          assignPublicIp,
           securityGroups: [securityGroup],
           subnets,
         },

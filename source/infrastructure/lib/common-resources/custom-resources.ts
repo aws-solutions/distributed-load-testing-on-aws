@@ -40,6 +40,8 @@ interface TestingResourcesConfigCRBaseProps {
   readonly taskSecurityGroup: string;
   readonly subnetA: string;
   readonly subnetB: string;
+  /** "true" when the stack uses a customer-provided VPC instead of creating one */
+  readonly existingVpc: string;
   readonly version: string;
   readonly taskRoleArn: string;
   readonly executionRoleArn: string;
@@ -228,6 +230,7 @@ export class CustomResourcesConstruct extends Construct {
         region: Aws.REGION,
         subnetA: props.subnetA,
         subnetB: props.subnetB,
+        existingVpc: props.existingVpc,
         ecsCloudWatchLogGroup: props.ecsCloudWatchLogGroup,
         taskSecurityGroup: props.taskSecurityGroup,
         taskDefinition: props.taskDefinition,
@@ -248,6 +251,7 @@ export class CustomResourcesConstruct extends Construct {
         region: Aws.REGION,
         subnetA: props.subnetA,
         subnetB: props.subnetB,
+        existingVpc: props.existingVpc,
         ecsCloudWatchLogGroup: props.ecsCloudWatchLogGroup,
         taskSecurityGroup: props.taskSecurityGroup,
         taskCluster: props.taskCluster,

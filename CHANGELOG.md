@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.10] - 2026-12-28
+
+### Added
+
+- **Existing VPCs**: Added the `AssignPublicIp` stack parameter, which turns off public IP addresses for load test tasks in Regions deployed into an existing VPC.
+
+### Changed
+
+- **Schedules**: A day-of-week field with a standalone `L`, such as `L` or `0,L`, is now rejected. Use `6` for Saturday.
+- The existing VPC guidance no longer lists AWS IoT Core as a required VPC endpoint.
+
+### Fixed
+
+- **Stabilization checks**: Retried an intermittent ECS `AccessDeniedException` instead of failing the Region.
+- **Test cleanup**: Retried ECS calls that fail with an intermittent `AccessDeniedException`, so a cleanup no longer leaves tasks running or blocks a rerun of the test.
+- **Schedules**: The Next Runs preview no longer skips a run on the day daylight saving time starts.
+- Removed the account ID and resource ARNs from the error that the Test Cleanup failure metric reports.
+
+### Security
+
+- Updated the load-tester base images to Amazon Linux 2023.12.20261219, which includes `libXtst` 1.2.5-1.amzn2023.0.3 and `expat` 2.11.0-1.amzn2023.0.2, to address known vulnerabilities in those packages.
+- Updated `docutils` to 0.23.2 in the load-tester image to address known vulnerabilities.
+- Updated `axios` to 1.23.0, `cron-parser` to 5.11.0, `glob` to 15.0.17, and `parse5` to 8.1.1 to address known vulnerabilities.
+
 ## [4.3.9] - 2026-12-17
 
 ### Security

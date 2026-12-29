@@ -132,6 +132,7 @@ export abstract class DLTBaseStack extends Stack {
     const vpcCidrBlockCfnParameters = new CidrBlockCfnParameters(this, "DLTMain");
 
     const egressCidrBlock = defineParam(this, PARAMETERS.EgressCidr);
+    const assignPublicIp = defineParam(this, PARAMETERS.AssignPublicIp);
     const stableTagging = defineParam(this, PARAMETERS.UseStableTagging);
     const loadTesterImageUri = defineParam(this, PARAMETERS.LoadTesterImageUri);
     const locustLoadTesterImageUri = defineParam(this, PARAMETERS.LocustLoadTesterImageUri);
@@ -159,6 +160,7 @@ export abstract class DLTBaseStack extends Stack {
               vpcCidrBlockCfnParameters.subnetACidrBlock.logicalId,
               vpcCidrBlockCfnParameters.subnetBCidrBlock.logicalId,
               egressCidrBlock.logicalId,
+              assignPublicIp.logicalId,
             ],
           },
 
@@ -193,6 +195,7 @@ export abstract class DLTBaseStack extends Stack {
           [egressCidrBlock.logicalId]: {
             default: "Provide CIDR block for allowing outbound traffic of AWS Fargate tasks",
           },
+          [assignPublicIp.logicalId]: { default: "Assign public IP addresses to AWS Fargate tasks" },
           [stableTagging.logicalId]: { default: "Auto-update Container Image" },
           [loadTesterImageUri.logicalId]: { default: "Load Tester Container Image" },
           [locustLoadTesterImageUri.logicalId]: { default: "Locust Load Tester Container Image" },
@@ -371,6 +374,7 @@ export abstract class DLTBaseStack extends Stack {
       uuid,
       mainStackRegion,
       ecsCloudWatchLogGroup: fargateResources.ecsCloudWatchLogGroup.logGroupName,
+      assignPublicIp: assignPublicIp.valueAsString,
     });
 
     const taskRunnerStepFunctions = new TaskRunnerStepFunctionConstruct(this, "DLTStepFunction", {
@@ -676,6 +680,7 @@ export abstract class DLTBaseStack extends Stack {
       },
       subnetA: fargateSubnetA,
       subnetB: fargateSubnetB,
+      existingVpc,
       version: props.solution.version,
       taskRoleArn: fargateResources.taskRoleArn,
       executionRoleArn: fargateResources.taskExecutionRoleArn,

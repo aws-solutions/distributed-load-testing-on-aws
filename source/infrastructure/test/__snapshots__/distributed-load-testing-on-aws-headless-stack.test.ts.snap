@@ -159,6 +159,7 @@ exports[`Distributed Load Testing Headless stack test 1`] = `
             "SubnetACidrBlock",
             "SubnetBCidrBlock",
             "EgressCidr",
+            "AssignPublicIp",
           ],
         },
         {
@@ -180,6 +181,9 @@ exports[`Distributed Load Testing Headless stack test 1`] = `
         },
         "AdminName": {
           "default": "* Administrator Name",
+        },
+        "AssignPublicIp": {
+          "default": "Assign public IP addresses to AWS Fargate tasks",
         },
         "DeployMCPServer": {
           "default": "Deploy MCP Server",
@@ -401,6 +405,15 @@ exports[`Distributed Load Testing Headless stack test 1`] = `
       "ConstraintDescription": "Admin username must be a minimum of 4 characters and cannot include spaces",
       "MaxLength": 20,
       "MinLength": 4,
+      "Type": "String",
+    },
+    "AssignPublicIp": {
+      "AllowedValues": [
+        "ENABLED",
+        "DISABLED",
+      ],
+      "Default": "ENABLED",
+      "Description": "Assign public IP addresses to load test Fargate tasks. Only applies to Regions deployed with an existing VPC; ignored in Regions where the solution creates the VPC. DISABLED requires private egress (NAT gateway or VPC endpoints) to the required AWS services and the target under test. Regional stacks must be updated to this version for the setting to apply in those Regions.",
       "Type": "String",
     },
     "DeployMCPServer": {
@@ -5519,6 +5532,13 @@ exports[`Distributed Load Testing Headless stack test 1`] = `
               "Arn",
             ],
           },
+          "existingVpc": {
+            "Fn::If": [
+              "BoolExistingVPC",
+              true,
+              false,
+            ],
+          },
           "nativeTaskDefinitions": {
             "jmeter": {
               "Ref": "DLTEcsJMeterDLTTaskDefinition10282190",
@@ -7981,6 +8001,9 @@ exports[`Distributed Load Testing Headless stack test 1`] = `
         "Description": "Task runner for ECS task definitions",
         "Environment": {
           "Variables": {
+            "ASSIGN_PUBLIC_IP": {
+              "Ref": "AssignPublicIp",
+            },
             "AWS_ACCOUNT_ID": {
               "Ref": "AWS::AccountId",
             },
@@ -8194,6 +8217,9 @@ exports[`Distributed Load Testing Headless stack test 1`] = `
           "Variables": {
             "AWS_ACCOUNT_ID": {
               "Ref": "AWS::AccountId",
+            },
+            "AWS_PARTITION": {
+              "Ref": "AWS::Partition",
             },
             "HISTORY_TABLE": {
               "Ref": "DLTTestRunnerStorageDLTHistoryTable46D850CC",
@@ -8863,7 +8889,7 @@ exports[`Distributed Load Testing Headless stack test 1`] = `
                   "Arn",
                 ],
               },
-              "","Payload.$":"$"}},"Task Runner failed?":{"Type":"Choice","Choices":[{"And":[{"Variable":"$.status","IsPresent":true},{"Variable":"$.status","StringEquals":"FAILED"}],"Next":"Phase 1 Map End"}],"Default":"Check Stabilization"},"Check Stabilization":{"Next":"Service stable?","Retry":[{"ErrorEquals":["Lambda.ClientExecutionTimeoutException","Lambda.ServiceException","Lambda.AWSLambdaException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":6,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"Step Failed: Check Stabilization"}],"Type":"Task","InputPath":"$","OutputPath":"$.Payload","Resource":"arn:",
+              "","Payload.$":"$"}},"Task Runner failed?":{"Type":"Choice","Choices":[{"And":[{"Variable":"$.status","IsPresent":true},{"Variable":"$.status","StringEquals":"FAILED"}],"Next":"Phase 1 Map End"}],"Default":"Check Stabilization"},"Check Stabilization":{"Next":"Service stable?","Retry":[{"ErrorEquals":["Lambda.ClientExecutionTimeoutException","Lambda.ServiceException","Lambda.AWSLambdaException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":6,"BackoffRate":2},{"ErrorEquals":["AccessDeniedException"],"IntervalSeconds":5,"MaxAttempts":3,"BackoffRate":2}],"Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":"$.error","Next":"Step Failed: Check Stabilization"}],"Type":"Task","InputPath":"$","OutputPath":"$.Payload","Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
@@ -8874,7 +8900,7 @@ exports[`Distributed Load Testing Headless stack test 1`] = `
                   "Arn",
                 ],
               },
-              "","Payload.$":"$"}},"Wait 10s - stabilization":{"Type":"Wait","Seconds":10,"Next":"Check Stabilization"},"Service stable?":{"Type":"Choice","Choices":[{"Variable":"$.status","StringEquals":"READY","Next":"Phase 1 Map End"},{"Variable":"$.status","StringEquals":"FAILED","Next":"Phase 1 Map End"}],"Default":"Wait 10s - stabilization"},"Phase 1 Map End":{"Type":"Pass","End":true},"Phase 1 Error Cleanup":{"Next":"Phase 1 Map End","Retry":[{"ErrorEquals":["Lambda.ClientExecutionTimeoutException","Lambda.ServiceException","Lambda.AWSLambdaException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":6,"BackoffRate":2}],"Type":"Task","InputPath":"$","ResultPath":null,"Resource":"arn:",
+              "","Payload.$":"States.JsonMerge($, States.StringToJson(States.Format('\\\\{\\"retryCount\\":{}\\\\}', $$.State.RetryCount)), false)"}},"Wait 10s - stabilization":{"Type":"Wait","Seconds":10,"Next":"Check Stabilization"},"Service stable?":{"Type":"Choice","Choices":[{"Variable":"$.status","StringEquals":"READY","Next":"Phase 1 Map End"},{"Variable":"$.status","StringEquals":"FAILED","Next":"Phase 1 Map End"}],"Default":"Wait 10s - stabilization"},"Phase 1 Map End":{"Type":"Pass","End":true},"Phase 1 Error Cleanup":{"Next":"Phase 1 Map End","Retry":[{"ErrorEquals":["Lambda.ClientExecutionTimeoutException","Lambda.ServiceException","Lambda.AWSLambdaException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":6,"BackoffRate":2}],"Type":"Task","InputPath":"$","ResultPath":null,"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },

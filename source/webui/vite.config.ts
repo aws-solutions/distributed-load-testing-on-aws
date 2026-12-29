@@ -32,6 +32,9 @@ const config: VitestUserConfig & UserConfig = {
     include: ["./src/**/__tests__/**/*.test.ts?(x)"],
     coverage: coverageConfig,
     maxConcurrency: 1, // set to 1 to run tests serially, one file at a time
+    // The page tests are CPU-bound. With one worker per core, each waits longer for its renders,
+    // and wall time doesn't improve; 75% kept wall time within 5% and cut render waits by a third.
+    maxWorkers: "75%",
     testTimeout: 25000, // 25s test timeout unless specified otherwise in the test suite
   },
   plugins: [react()],

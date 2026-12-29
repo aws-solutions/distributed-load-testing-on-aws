@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # amazonlinux:2023-minimal
-FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:25794959aab7b0b78fc72e6d4efc8231edb514e90b776be67dd693d2f7ecbd84
+FROM public.ecr.aws/amazonlinux/amazonlinux@sha256:115cd96018a95d1e173735e9f947986b0fe2bd6015e4e3f6e9dea9130f303c65
 
 # Node runs the DLT entrypoint; the JVM runs JMeter. Corretto 21 is the full JDK,
 # not the headless build. Common plug-in samplers and listeners may touch java.awt,

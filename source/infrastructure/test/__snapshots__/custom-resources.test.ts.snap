@@ -229,6 +229,7 @@ exports[`DLT API Test 1`] = `
         "TestingResourcesConfig": {
           "ecsCloudWatchLogGroup": "testCloudWatchLogGroup",
           "executionRoleArn": "arn:aws:iam::123456789:role/exec-role",
+          "existingVpc": "true",
           "nativeTaskDefinitions": {
             "locust": "task:def:locust:arn:123",
           },

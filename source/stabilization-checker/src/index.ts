@@ -1,7 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import type { OperationalMetricEnvelope, ServiceStabilizationResult, TaskRunnerResult } from "@amzn/dlt-common";
+import type { Logger, OperationalMetricEnvelope, ServiceStabilizationResult, TaskRunnerResult } from "@amzn/dlt-common";
 import {
   createLogger,
   getAwsClientConfig,
@@ -45,6 +45,22 @@ const STABILIZATION_TIMEOUT_MS = 30 * 60 * 1000;
 interface StabilizationCheckerInput extends TaskRunnerResult {
   /** Present on subsequent iterations (passed through from previous PENDING result). */
   readonly stabilizationStartTime?: number;
+  /** Retries of this poll, which the step function adds from `$$.State.RetryCount`. */
+  readonly retryCount?: number;
+}
+
+/** Counts the polls that the Check Stabilization retry saved. */
+async function reportRecoveredCheck(event: StabilizationCheckerInput, logger: Logger): Promise<void> {
+  const retryCount = event.retryCount ?? 0;
+  if (retryCount <= 0) return;
+  logger.info("Stabilization check succeeded after retries", { retryCount });
+  await sendOperationalMetric(metricEnvelope, {
+    Type: OperationalMetricEvent.StabilizationCheckRecovered,
+    TestId: event.testId,
+    TestRunId: event.testRunId,
+    Region: event.testTaskConfig.region,
+    RetryCount: retryCount,
+  });
 }
 
 /**
@@ -128,6 +144,8 @@ export async function handler(event: StabilizationCheckerInput): Promise<Service
     desiredCount: event.desiredCount,
     logger,
   });
+  // The ECS check is the call the step function retries, so the poll has recovered once it succeeds.
+  await reportRecoveredCheck(event, logger);
 
   if (status.isFailed) {
     logger.error("Service stabilization failed", {

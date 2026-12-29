@@ -33,6 +33,13 @@ export const DEFAULT_DRAIN_POLL_INTERVAL_MS = 10_000;
  */
 export const DEFAULT_MAX_DRAIN_WAIT_MS = 120_000;
 
+/**
+ * Default waits (ms) before each retry of an ECS call that IAM denied. ECS
+ * occasionally denies a tag-scoped call for a service that has the SolutionId
+ * tag, and allows it seconds later.
+ */
+export const DEFAULT_ACCESS_DENIED_RETRY_DELAYS_MS: readonly number[] = [2_000, 4_000, 8_000];
+
 /** Parameters for {@link drainAndDeleteService}. */
 export interface DrainAndDeleteServiceParams {
   readonly ecs: ECSClient;
@@ -45,6 +52,8 @@ export interface DrainAndDeleteServiceParams {
   readonly drainPollIntervalMs?: number;
   /** Override for testing. Defaults to {@link DEFAULT_MAX_DRAIN_WAIT_MS}. */
   readonly maxDrainWaitMs?: number;
+  /** Override for testing. Defaults to {@link DEFAULT_ACCESS_DENIED_RETRY_DELAYS_MS}. */
+  readonly accessDeniedRetryDelaysMs?: readonly number[];
 }
 
 /**
@@ -61,6 +70,9 @@ export interface DrainAndDeleteServiceParams {
  *
  * Catches `ServiceNotFoundException` / `ServiceNotActiveException` gracefully
  * throughout — the service may have already been cleaned up by another process.
+ *
+ * Every ECS call is retried on `AccessDeniedException`, because the role's
+ * tag-scoped permissions are occasionally denied for a service that has the tag.
  */
 export async function drainAndDeleteService(params: DrainAndDeleteServiceParams): Promise<void> {
   const {
@@ -71,19 +83,22 @@ export async function drainAndDeleteService(params: DrainAndDeleteServiceParams)
     initialGracePeriodMs = DEFAULT_INITIAL_GRACE_PERIOD_MS,
     drainPollIntervalMs = DEFAULT_DRAIN_POLL_INTERVAL_MS,
     maxDrainWaitMs = DEFAULT_MAX_DRAIN_WAIT_MS,
+    accessDeniedRetryDelaysMs = DEFAULT_ACCESS_DENIED_RETRY_DELAYS_MS,
   } = params;
+  const send = <T>(action: string, call: () => Promise<T>): Promise<T> =>
+    sendWithAccessDeniedRetry({ action, call, delaysMs: accessDeniedRetryDelaysMs, serviceName, logger });
 
   // Pre-check: verify the service exists before attempting mutating calls.
   // When a test is cancelled before the task-runner creates the ECS service,
   // the tag-based IAM condition (aws:ResourceTag/SolutionId) cannot be
   // evaluated against a non-existent resource, so IAM denies the request
   // with AccessDenied rather than letting ECS return ServiceNotFoundException.
-  // DescribeServices hits the same IAM denial, so we treat AccessDenied here
-  // as equivalent to "service does not exist".
+  // A denial that outlasts the retries is therefore treated as "service does
+  // not exist".
   // @see https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition.html
   try {
-    const describeResponse = await ecs.send(
-      new DescribeServicesCommand({ cluster, services: [serviceName] })
+    const describeResponse = await send("DescribeServices", () =>
+      ecs.send(new DescribeServicesCommand({ cluster, services: [serviceName] }))
     );
     if (!describeResponse.services?.[0]) {
       logger.info("Service does not exist — nothing to clean up", { serviceName });
@@ -91,7 +106,9 @@ export async function drainAndDeleteService(params: DrainAndDeleteServiceParams)
     }
   } catch (error: unknown) {
     if (error instanceof AccessDeniedException) {
-      logger.info("Service does not exist (tag condition unresolvable) — nothing to clean up", { serviceName });
+      logger.warn("Service is missing or its SolutionId tag is not visible after retries — skipping it", {
+        serviceName,
+      });
       return;
     }
     throw error;
@@ -100,12 +117,14 @@ export async function drainAndDeleteService(params: DrainAndDeleteServiceParams)
   // Step 1: Scale to zero — sends SIGTERM to all tasks
   try {
     logger.info("Scaling service to zero", { serviceName, cluster });
-    await ecs.send(
-      new UpdateServiceCommand({
-        cluster,
-        service: serviceName,
-        desiredCount: 0,
-      })
+    await send("UpdateService", () =>
+      ecs.send(
+        new UpdateServiceCommand({
+          cluster,
+          service: serviceName,
+          desiredCount: 0,
+        })
+      )
     );
   } catch (error: unknown) {
     if (isServiceNotFoundError(error)) {
@@ -129,26 +148,31 @@ export async function drainAndDeleteService(params: DrainAndDeleteServiceParams)
     logger,
     drainPollIntervalMs,
     maxDrainWaitMs,
+    send,
   });
 
   // Step 4/5: Delete the service
   try {
     if (drained) {
       logger.info("Service drained successfully — deleting", { serviceName });
-      await ecs.send(
-        new DeleteServiceCommand({
-          cluster,
-          service: serviceName,
-        })
+      await send("DeleteService", () =>
+        ecs.send(
+          new DeleteServiceCommand({
+            cluster,
+            service: serviceName,
+          })
+        )
       );
     } else {
       logger.warn("Service did not drain within timeout — force deleting", { serviceName });
-      await ecs.send(
-        new DeleteServiceCommand({
-          cluster,
-          service: serviceName,
-          force: true,
-        })
+      await send("DeleteService", () =>
+        ecs.send(
+          new DeleteServiceCommand({
+            cluster,
+            service: serviceName,
+            force: true,
+          })
+        )
       );
     }
   } catch (error: unknown) {
@@ -162,6 +186,9 @@ export async function drainAndDeleteService(params: DrainAndDeleteServiceParams)
   logger.info("Service deleted", { serviceName });
 }
 
+/** Sends an ECS call, retrying it on `AccessDeniedException`. */
+type SendWithRetry = <T>(action: string, call: () => Promise<T>) => Promise<T>;
+
 /** Internal params for the drain polling loop. */
 interface WaitForDrainParams {
   readonly ecs: ECSClient;
@@ -170,6 +197,7 @@ interface WaitForDrainParams {
   readonly logger: Logger;
   readonly drainPollIntervalMs: number;
   readonly maxDrainWaitMs: number;
+  readonly send: SendWithRetry;
 }
 
 /**
@@ -177,16 +205,18 @@ interface WaitForDrainParams {
  * Returns `true` if the service drained within the timeout.
  */
 async function waitForDrain(params: WaitForDrainParams): Promise<boolean> {
-  const { ecs, cluster, serviceName, logger, drainPollIntervalMs, maxDrainWaitMs } = params;
+  const { ecs, cluster, serviceName, logger, drainPollIntervalMs, maxDrainWaitMs, send } = params;
   const deadline = Date.now() + maxDrainWaitMs;
 
   while (Date.now() < deadline) {
     try {
-      const response = await ecs.send(
-        new DescribeServicesCommand({
-          cluster,
-          services: [serviceName],
-        })
+      const response = await send("DescribeServices", () =>
+        ecs.send(
+          new DescribeServicesCommand({
+            cluster,
+            services: [serviceName],
+          })
+        )
       );
 
       const service = response.services?.[0];
@@ -213,6 +243,36 @@ async function waitForDrain(params: WaitForDrainParams): Promise<boolean> {
   }
 
   return false;
+}
+
+/** Internal params for {@link sendWithAccessDeniedRetry}. */
+interface SendWithAccessDeniedRetryParams<T> {
+  readonly action: string;
+  readonly call: () => Promise<T>;
+  readonly delaysMs: readonly number[];
+  readonly serviceName: string;
+  readonly logger: Logger;
+}
+
+/**
+ * Runs an ECS call, and on `AccessDeniedException` waits and retries it once
+ * per entry in `delaysMs`. Other errors, and a denial on the last attempt,
+ * are thrown.
+ */
+async function sendWithAccessDeniedRetry<T>(params: SendWithAccessDeniedRetryParams<T>): Promise<T> {
+  const { action, call, delaysMs, serviceName, logger } = params;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (error: unknown) {
+      const delayMs = delaysMs[attempt];
+      if (!(error instanceof AccessDeniedException) || delayMs === undefined) {
+        throw error;
+      }
+      logger.warn("ECS denied the call — retrying", { serviceName, action, retry: attempt + 1, delayMs });
+      await sleep(delayMs);
+    }
+  }
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   buildServiceName,
   buildTaskDefinitionFamily,
   createLogger,
+  sanitizeStopReason,
   getAwsClientConfig,
   getRequiredEnv,
   LogEvent,
@@ -31,6 +32,20 @@ const METRIC_URL = getRequiredEnv("METRIC_URL");
 const SCENARIOS_TABLE = getRequiredEnv("SCENARIOS_TABLE");
 const HISTORY_TABLE = getRequiredEnv("HISTORY_TABLE");
 const AWS_ACCOUNT_ID = getRequiredEnv("AWS_ACCOUNT_ID");
+// A missing or empty partition leaves the error message out of metrics, which is the safe default.
+const AWS_PARTITION = process.env["AWS_PARTITION"]?.trim() ?? "";
+
+/**
+ * Builds the error fields of CleanupFailed: the error's name, and its message
+ * sanitized as TaskFailure's StopReason is. Outside the `aws` partition, and
+ * when the partition is unknown, the message is left out.
+ */
+function cleanupErrorFields(error: unknown): { readonly ErrorName: string; readonly Error?: string } {
+  const ErrorName = sanitizeStopReason(error instanceof Error ? error.name : "Unknown");
+  if (AWS_PARTITION !== "aws") return { ErrorName };
+  const message = error instanceof Error ? error.message : String(error);
+  return { ErrorName, Error: sanitizeStopReason(message) };
+}
 
 const metricEnvelope: OperationalMetricEnvelope = {
   solutionId: SOLUTION_ID,
@@ -146,7 +161,7 @@ export async function handler(event: TestCleanupEvent): Promise<string> {
       TestId: testId,
       TestRunId: event.testRunId,
       Region: region,
-      Error: message,
+      ...cleanupErrorFields(error),
     });
 
     // Best-effort DDB status update on cleanup failure
